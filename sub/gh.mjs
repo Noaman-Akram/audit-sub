@@ -75,7 +75,7 @@ const dispatch = (wf, inputs) => fetch(`https://api.github.com/repos/${process.e
   .then(r => r.status === 204 ? 'ok' : r.status, () => 'network');
 const topUp = async a => { if (!D || !a) return;
   if (a.dispatch) { const s = await dispatch('run.yml'); say(s === 'ok' ? 'started a top-up run' : `top-up run refused (${s})`); }
-  if (a.check) { const s = await dispatch('check.yml', { mode: 'live' }); say(s === 'ok' ? 'started the health check' : `health check start refused (${s})`); } };
+  if (a.check) { const s = await dispatch('check.yml', { mode: 'live', if_older_than: '1' }); say(s === 'ok' ? 'started the health check' : `health check start refused (${s})`); } };
 const release = async why => { if (ACC) { await api('/api/release', { name: ACC, worker: WORKER }); say(`handed the account back (${why})`); } ACC = null; };
 const halt = async () => { if (Date.now() - lastBeat < 150000) return false; const a = await api(accQ()); if (!a) return false; lastBeat = Date.now(); await topUp(a); return !a.own || a.cli !== (POOL === 'pc' ? 'pc' : cli) || !a.left; };
 let stopping = false; for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, async () => { if (stopping) return; stopping = true; await release('stopping'); process.exit(0); });
