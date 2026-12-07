@@ -2,6 +2,8 @@
 // Gets the sign-in and hours from the Cloudflare panel, reports each burst back so the panel shows it.
 // Env: ACCOUNT, PANEL_URL, PANEL_PASS, CLI (claude|codex), RUN_MINUTES, optional ANTHROPIC_API_KEY.
 import fs from 'fs';
+// pasted tokens often carry line breaks from terminal wrapping
+if (process.env.CLAUDE_CODE_OAUTH_TOKEN) process.env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN.replace(/\s+/g, '');
 import { runFor, ask } from '../core.mjs';
 import { makeJudge } from './judge.mjs';
 const { ACCOUNT, PANEL_URL, PANEL_PASS, CLI = 'claude', ANTHROPIC_API_KEY } = process.env;
