@@ -4,7 +4,7 @@ The input is a digest. Portal numbers are the truth; panel numbers are what the 
 
 Real problems: an account that should be working but has no portal answer for a long time; panel "today" above the portal's (fake or inflated logs); the same error repeating; an engine at its cap while its accounts stay on it; PC heartbeat stale while accounts are on the PC; the portal refusing verdicts, signing an account out, pausing or requalifying it; admin agreement under 90% or a sharp accuracy drop; a lopsided verdict mix (almost all one verdict); answers per hour far below the usual rate; no GitHub worker alive while GitHub accounts have time left; repeated failed GitHub jobs.
 
-Not problems: resting accounts; panel "today" a little below the portal's (reports lag up to 10 min); quick GitHub worker exits ("no free account"); low totals on new accounts; short portal hiccups the runner retries; "-" where a number is unknown.
+Not problems: resting accounts; panel "today" a little below the portal's (reports lag up to 10 min); quick GitHub worker exits ("no free account"); low totals on new accounts; short portal hiccups the runner retries; "-" where a number is unknown. Log lines from older runner code say "claude" for every engine, so read the engine from the runner column.
 
 sev "high" = Nemo must act now. sev "low" = watch. At most 8 issues, merge similar ones. Be brief and specific: name the account, the number, and the likely cause.
 

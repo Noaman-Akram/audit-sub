@@ -147,6 +147,8 @@ export async function collect({ mock, plant } = {}) {
   const ghWork = accs.filter(a => GHR.includes(a.runner) && works(a));
   const heal = !gh.err && gh.alive === 0 && gh.active_runs === 0 && ghWork.length > 0;
   if (heal) f('high', null, `no GitHub worker alive while ${ghWork.length} GitHub account(s) have time left`);
+  const want = st.gh?.want || 0, topup = st.gh?.topup_at ? ago(st.gh.topup_at) : null; // panel: GitHub workers missing, last run start
+  if (want > 0 && !gh.queued && (topup == null || topup > 15)) f('high', null, `panel wants ${want} more GitHub worker(s) but no run started for ${topup ?? '?'} min`);
   if (gh.failed?.length >= 3) f('low', null, `${gh.failed.length} failed GitHub jobs in 12 h`);
   const down = accs.filter(a => a.p.err && a.p.err !== 'no sign-in');
   if (down.length) f(down.length === accs.length ? 'high' : 'low', null, `portal data unreachable for ${down.length} account(s): ${down[0].p.err}`);
@@ -161,6 +163,7 @@ export async function collect({ mock, plant } = {}) {
         me.agree != null ? `${(me.agree * 100).toFixed(1)}% (${me.n})` : '-', pct(p.adm), pct(p.peer), a.gh_seen ? ago(a.gh_seen) : '-',
         a.stop || '-', a.err ? String(a.err).slice(0, 80) : '-', [...new Set(errLines(a.log))].slice(-2).join(' / ') || '-'].join('|'); }),
     `github run.yml last 12h: ${gh.err || `runs ${gh.runs} (active ${gh.active_runs}), workers alive ${gh.alive}, queued ${gh.queued}, idle exits (no free account) ${gh.idle_exits}, finished after work ${gh.finished}, cancelled ${gh.cancelled}, failed ${gh.failed.length}${gh.failed.length ? ': ' + gh.failed.slice(0, 4).join('; ') : ''}`}`,
+    `panel github: ${st.gh ? `workers missing ${want}, last run start ${topup ?? '-'} min ago` : 'n/a'}`,
     `engines: ${(st.engines || []).map(e => `${e.id}: ${ms(e.capped_until) > now ? `AT CAP for ${Math.round((ms(e.capped_until) - now) / 60000)} more min` : 'not at cap'}, usage ${JSON.stringify(e.usage ?? '-').slice(0, 80)} err ${e.last_error ? String(e.last_error).slice(0, 60) : '-'}`).join('; ') || 'n/a'}`,
     `pc: ${st.pc ? `last seen ${pcSeen ? ago(pcSeen) : '-'} min ago, slots ${n(st.pc.slots)}, use ${JSON.stringify(st.pc.use ?? '-').slice(0, 60)}` : 'n/a'}`,
     'rule flags:', ...(flags.length ? flags.map(x => `- ${x.sev} ${x.account ? x.account + ': ' : ''}${x.text}`) : ['- none']),
