@@ -38,6 +38,7 @@ jobs:
         env:
           WORKER: ${{ github.run_id }}-${{ matrix.slot }}
           RUN_MINUTES: ${{ inputs.minutes || '340' }}
+          GEMINI_CLI_TRUST_WORKSPACE: 'true'
           PANEL_URL: https://audit-cloud.noemakram.workers.dev
           PANEL_PASS: ${{ secrets.PANEL_PASS }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
