@@ -11,4 +11,4 @@ jobs:
       - name: Ask one question
         env: { AGY_TOKEN: '${{ secrets.AGY_TOKEN }}' }
         run: |
-          dbus-run-session -- bash -c 'bash sub/agy-login.sh && cd "$(mktemp -d)" && (agy -p "Reply with the single word PONG" --mode plan --model "${AGY_MODEL:-gemini-4-hydrogen-low}" --print-timeout 90s 2>/dev/null | grep -q PONG && echo "agy: signed in, answered" || echo "agy: no answer"); agy usage 2>/dev/null | cut -f1-3'
+          dbus-run-session -- bash -c 'bash sub/agy-login.sh && cd "$(mktemp -d)" && agy -p "Reply with the single word PONG" --mode plan --model "${AGY_MODEL:-gemini-4-hydrogen-low}" --print-timeout 90s > out.txt 2> err.txt; echo "exit $?"; grep -q PONG out.txt && echo "agy: answered" || { echo "agy: no answer"; tail -5 err.txt out.txt | sed -E "s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/(ya29|1\/\/)[A-Za-z0-9._-]+/<tok>/g" | cut -c1-200; }'
