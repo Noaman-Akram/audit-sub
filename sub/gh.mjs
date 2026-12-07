@@ -2,6 +2,8 @@
 // Gets the sign-in and hours from the Cloudflare panel, reports each burst back so the panel shows it.
 // Env: ACCOUNT, PANEL_URL, PANEL_PASS, CLI (claude|codex), RUN_MINUTES, optional ANTHROPIC_API_KEY.
 import fs from 'fs';
+// Public repo: logs stay quiet (no account names, products or notes). Details go to the private panel only.
+const say = m => process.stdout.write(`${new Date().toISOString().slice(11, 19)} ${m}\n`); console.log = () => {};
 // pasted tokens often carry line breaks from terminal wrapping
 if (process.env.CLAUDE_CODE_OAUTH_TOKEN) process.env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN.replace(/\s+/g, '');
 import { runFor, ask } from '../core.mjs';
@@ -26,7 +28,8 @@ while (Date.now() < end - 120000) {
   if (!a.left) { console.log('resting (schedule)'); await new Promise(r => setTimeout(r, 300000)); continue; }
   const lines = [];
   const r = await runFor(Math.min(10, a.left) * 60000, { cookie: a.cookie, target: a.target, judge,
-    log: l => { console.log(l); lines.push(`${new Date().toISOString().slice(11, 19)} ${l}`); } });
+    log: l => { lines.push(`${new Date().toISOString().slice(11, 19)} ${l}`); } });
+  say(`burst done: ${lines.length} lines${r.stop ? ', stopped' : ''}`);
   await fetch(`${PANEL_URL}/api/report`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ name: ACCOUNT, today: r.today, stop: r.stop, usd: r.usd, lines }) });
   if (/^signed out/.test(r.stop || '')) break;
 }

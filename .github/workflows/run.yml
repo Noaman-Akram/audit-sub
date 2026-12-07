@@ -13,6 +13,7 @@ jobs:
       - id: p
         run: echo "list=$(curl -s -u "gh:${{ secrets.PANEL_PASS }}" https://audit-cloud.noemakram.workers.dev/api/accounts)" >> "$GITHUB_OUTPUT"
   run:
+    name: worker ${{ strategy.job-index }}
     needs: plan
     if: needs.plan.outputs.list != '[]' && needs.plan.outputs.list != ''
     strategy: { fail-fast: false, matrix: { acc: '${{ fromJSON(needs.plan.outputs.list) }}' } }
@@ -20,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
+      - run: echo "::add-mask::${{ matrix.acc.name }}"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
