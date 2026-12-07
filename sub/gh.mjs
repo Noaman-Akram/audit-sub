@@ -63,10 +63,10 @@ async function pcJudge(it) {
 }
 const judge = it => POOL === 'pc' ? pcJudge(it) : cli === 'codex' ? codexJudge(it) : (subs[cli] ||= makeJudge({ rules, cli }))(it);
 
-// Main loop: claim, follow the panel, report each burst. Heartbeat every 2.5 min (the panel frees an account after 7 min of silence).
+// Main loop: claim, follow the panel, report each burst (2 min, so the panel stays live). Heartbeat every 2.5 min (the panel frees an account after 7 min of silence).
 const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
 let ACC = null, lastBeat = 0, idleSaid = 0;
-const D = (process.env.GH_DISPATCH_TOKEN ? '&d=2' : '') + '&cv=1'; // d=2: can start run.yml and check.yml; cv: code version (raise it on each runner change)
+const D = (process.env.GH_DISPATCH_TOKEN ? '&d=2' : '') + '&cv=2'; // d=2: can start run.yml and check.yml; cv: code version (raise it on each runner change)
 const accQ = () => `/api/acc?v=2&name=${q(ACC)}&worker=${q(WORKER)}&pool=${POOL}&end=${end}${D}`;
 // GitHub's schedule never fires here: the panel asks one worker at a time to start a top-up run (accounts waiting, or runs
 // about to end) or the twice-daily health check. Idle workers get these jobs too, so the chain survives a night of rest.
@@ -95,7 +95,7 @@ while (Date.now() < end - 120000) {
   if (POOL !== 'pc' && cli !== a.cli) { say(`engine: ${a.cli}`); cli = a.cli; }
   if (a.want_usage && cli?.startsWith('agy')) { const u = await agyUsage(); if (u) await api('/api/engine', { usage: u }); }
   const lines = [], t0 = Date.now();
-  const r = await runFor(Math.min(10, a.left) * 60000, { cookie: a.cookie, target: a.target, judge, halt, log: l => lines.push(`${ts()} ${l}`) });
+  const r = await runFor(Math.min(2, a.left) * 60000, { cookie: a.cookie, target: a.target, judge, halt, log: l => lines.push(`${ts()} ${l}`) });
   await poolReport().catch(() => {});
   say(`burst: ${lines.length} lines${r.limit ? ', limit hit' : r.err ? ', errors' : r.halted ? ', moved' : ''}`);
   await api('/api/report', { name: ACC, today: r.today, total: r.total, stop: r.stop, usd: r.usd, lines, err: r.err || null });

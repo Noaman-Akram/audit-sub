@@ -81,14 +81,16 @@ export async function askGemini(it, { key, rules, model = 'gemini-flash-latest',
 export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, spent = 0, budget = 50, maxReq = 1e9, judge = null, log = console.log, halt = null }) {
   const H = { cookie: `dash_session=${cookie}`, 'content-type': 'application/json', accept: 'application/json', referer: `${BASE}/audit` };
   const end = Date.now() + ms, out = { done: 0, usd: 0, today: null, stop: null };
-  let stage = 1, fails = 0;
+  let stage = 1, fails = 0, hic = 0; // hic: portal 5xx in a row
   let req = 0; // Cloudflare free plan: 50 requests per run, each pair uses up to 3
   while (Date.now() < end - 3000 && req + 3 <= maxReq) {
     if (halt && await halt()) { out.halted = true; break; }
     req += 2; // next + verdict; the AI call adds one
     const t0 = Date.now(), res = await fetch(`${BASE}/api/audit/next?stage=${stage}`, { headers: H });
     if (res.status === 401 || res.status === 403) { out.stop = 'signed out: sign in again'; break; }
-    if (!res.ok) { log(`portal hiccup ${res.status}, trying again next run`); break; } // never a permanent stop
+    if (!res.ok) { if (res.status >= 500 && ++hic <= 3) { await sleep(5000 * hic); continue; } // short portal blips: retry in 5, 10, 15 s
+      log(`portal hiccup ${res.status}, trying again next run`); break; } // never a permanent stop
+    hic = 0;
     const j = await res.json(), it = j.item, got = Date.now();
     out.today = j.progress?.today ?? out.today; out.total = j.progress?.total ?? out.total; // the portal's own Today and Total
     if (out.today >= target) { out.stop = `target ${target} reached`; break; }
@@ -113,8 +115,9 @@ export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, 
     if (wait > 0) await sleep(wait);
     const secs = Math.round((Date.now() - got) / 1000);
     console.log(`timing next ${got - t0}ms min ${j.min_seconds} total ${Date.now() - t0}ms by ${by}`);
-    const v = await fetch(`${BASE}/api/audit/verdict`, { method: 'POST', headers: H, body: JSON.stringify({ item_id: it.item_id, verdict: VERDICT[d.key], ...(note ? { note } : {}), secs }) });
-    const vj = await v.json().catch(() => ({}));
+    let v, vj; for (let k = 0; ; k++) { // a portal 5xx on the verdict: send it again in 3 s, then 6 s, instead of losing the answer
+      v = await fetch(`${BASE}/api/audit/verdict`, { method: 'POST', headers: H, body: JSON.stringify({ item_id: it.item_id, verdict: VERDICT[d.key], ...(note ? { note } : {}), secs }) });
+      vj = await v.json().catch(() => ({})); if (v.status < 500 || k >= 2 || req + 1 > maxReq) break; req++; await sleep(3000 * (k + 1)); }
     if (!v.ok || vj.ok === false) { log(`verdict refused ${v.status} ${JSON.stringify(vj).slice(0, 120)}`); await sleep(15000); continue; }
     out.done++; out.today = vj.progress?.today ?? (out.today ?? 0) + 1; out.total = vj.progress?.total ?? (out.total == null ? undefined : out.total + 1);
     log(`${out.today} ${d.key} ${by} | ${it.amazon.title.slice(0, 55)}${note ? ` | ${note}` : ''}`);
