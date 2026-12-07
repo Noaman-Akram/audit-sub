@@ -1,0 +1,24 @@
+name: health-check
+# Twice a day Claude Opus (low effort, no tools) reads a compact digest of the panel, the portal and the workers,
+# and reports to the panel's /api/health. A high issue fails the run, so GitHub emails Nemo.
+on:
+  schedule: [{ cron: '0 7 * * *' }, { cron: '0 17 * * *' }]   # 09:00 and 19:00 Cairo
+  workflow_dispatch:
+    inputs:
+      mode: { description: 'live; plant = live plus planted faults, not posted; mock = offline faults, not posted', type: choice, options: [live, plant, mock], default: live }
+permissions: { actions: write, contents: read }   # actions: write lets it restart run.yml when no worker is alive
+concurrency: { group: health-check }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i -g --no-audit --no-fund @anthropic-ai/claude-code
+      - run: node check/run.mjs ${{ inputs.mode == 'plant' && '--plant check/mock-status.json' || inputs.mode == 'mock' && '--mock check/mock-status.json' || '' }}
+        env:
+          PANEL_PASS: ${{ secrets.PANEL_PASS }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}

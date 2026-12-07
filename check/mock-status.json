@@ -1,0 +1,23 @@
+{
+  "at": "ago:0",
+  "accounts": [
+    { "name": "mock-ok", "runner": "agy", "auto": true, "today": 410, "rate": 120, "target": 5000, "left": 95, "ran": "ago:3", "gh_owner": "1-0", "gh_seen": "ago:4",
+      "log": ["14:01:10 410 1 claude | Lux soap 120 g"], "_portal": { "today": 412, "last": "ago:1", "h1": 118, "mix": { "same": 260, "different": 120, "other_size": 30 }, "me": { "agree": 0.968, "n": 120, "total": 5200 } } },
+    { "name": "mock-stall", "runner": "agy", "auto": true, "today": 180, "rate": 110, "target": 5000, "left": 140, "ran": "ago:4", "gh_owner": "1-1", "gh_seen": "ago:4",
+      "log": ["12:00:01 180 1 claude | Pepsi 330 ml"], "_portal": { "today": 180, "last": "ago:125", "h1": 0, "mix": { "same": 120, "different": 60 }, "me": { "agree": 0.97, "n": 80, "total": 3100 } } },
+    { "name": "mock-inflated", "runner": "claude", "auto": true, "today": 900, "rate": 130, "target": 5000, "left": 60, "ran": "ago:2", "gh_owner": "1-2", "gh_seen": "ago:2",
+      "log": ["14:02:01 900 1 claude | Nido 1.8 kg"], "_portal": { "today": 312, "last": "ago:2", "h1": 110, "mix": { "same": 200, "different": 112 }, "me": { "agree": 0.96, "n": 60, "total": 2800 } } },
+    { "name": "mock-loop", "runner": "codex", "auto": true, "today": 55, "rate": 90, "target": 5000, "left": 80, "ran": "ago:1", "gh_owner": "1-3", "gh_seen": "ago:1",
+      "log": ["13:50:01 claude error: 529 overloaded", "13:51:07 claude error: 529 overloaded", "13:52:12 claude error: 529 overloaded", "13:53:20 claude error: 529 overloaded", "13:54:25 claude error: 529 overloaded", "13:55:31 claude error: 529 overloaded"],
+      "_portal": { "today": 55, "last": "ago:24", "h1": 0, "mix": { "same": 40, "different": 15 }, "me": { "agree": 0.95, "n": 30, "total": 900 } } },
+    { "name": "mock-capped", "runner": "gemini", "auto": true, "today": 300, "rate": 100, "target": 5000, "left": 50, "ran": "ago:5", "gh_owner": "1-4", "gh_seen": "ago:5",
+      "log": ["13:30:00 claude error: quota exceeded"], "_portal": { "today": 300, "last": "ago:6", "h1": 40, "mix": { "same": 200, "different": 100 }, "me": { "agree": 0.82, "n": 50, "total": 4000 } } },
+    { "name": "mock-onpc", "runner": "pc", "auto": false, "today": 200, "rate": 100, "target": 5000, "left": 120, "ran": "ago:50",
+      "log": [], "_portal": { "today": 200, "last": "ago:50", "h1": 0, "mix": { "same": 150, "different": 50 }, "me": { "agree": 0.97, "n": 40, "total": 2000 } } },
+    { "name": "mock-resting", "runner": "agy", "auto": true, "today": 700, "rate": 120, "target": 5000, "left": 0, "ran": "ago:200",
+      "log": [], "_portal": { "today": 700, "last": "ago:200", "h1": 0, "mix": { "same": 500, "different": 200 }, "me": { "agree": 0.975, "n": 200, "total": 9000 } } }
+  ],
+  "engines": [ { "id": "gemini", "capped_until": "in:180", "usage": { "5h": 1.0 }, "last_error": "quota exceeded" }, { "id": "agy", "capped_until": 0, "usage": { "5h": 0.42, "week": 0.61 } } ],
+  "pc": { "last_seen": "ago:95", "slots": 2, "use": ["mock-onpc"] },
+  "_github": { "runs": 3, "active_runs": 1, "alive": 4, "queued": 0, "idle_exits": 9, "finished": 2, "cancelled": 0, "failed": [] }
+}
