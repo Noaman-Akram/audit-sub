@@ -13,6 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ms = t => typeof t === 'number' ? t : Date.parse(t);
 const ago = t => t ? Math.round((Date.now() - ms(t)) / 60000) : null; // minutes
 const cday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }), cairoDay = t => cday.format(new Date(t));
+const cairoHour = () => +new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()); // accounts start 8-11 am
 const pmap = async (xs, n, f) => { const out = []; let i = 0;
   await Promise.all(Array.from({ length: n }, async () => { while (i < xs.length) { const k = i++; out[k] = await f(xs[k]); } })); return out; };
 
@@ -118,7 +119,7 @@ export async function collect({ mock, plant } = {}) {
     if (p.out) f('high', a.name, 'portal refuses the sign-in (signed out)');
     if (a.stop && !/target .* reached/.test(a.stop)) f(/signed out|pause|requal|refus|budget|block/i.test(a.stop) ? 'high' : 'low', a.name, `stopped: ${String(a.stop).slice(0, 80)}`);
     if (works(a) && !p.err && !p.out && (last == null || last > 30))
-      f(last == null || last > 60 ? 'high' : 'low', a.name, `${a.left ?? '?'} min of work left but portal's last answer ${last == null ? 'none today' : last + ' min ago'}${last != null && last <= 60 ? ' (maybe a meal break)' : ''}`);
+      f(last == null ? (cairoHour() >= 12 ? 'high' : 'low') : last > 60 ? 'high' : 'low', a.name, `${a.left ?? '?'} min of work left but portal's last answer ${last == null ? 'none today' : last + ' min ago'}${last != null && last <= 60 ? ' (maybe a meal break)' : ''}`);
     // panel above the portal = counts not from the portal. Skip when the panel still shows yesterday (no answer today yet).
     const pt = typeof p.today === 'number' ? p.today : null, fresh = a.ran ? cairoDay(a.ran) === cairoDay(now) : pt !== 0;
     const above = String(p.today).startsWith('<') || pt != null && a.today > pt + Math.max(10, pt * 0.05);
@@ -126,7 +127,8 @@ export async function collect({ mock, plant } = {}) {
       f('high', a.name, `panel says ${a.today} answered today, portal has ${p.today}: panel count is inflated or not from the portal`);
     const errs = errLines(a.log).filter(l => !outage(l)), rep = Object.entries(errs.reduce((c, l) => (c[l] = (c[l] || 0) + 1, c), {})).sort((x, y) => y[1] - x[1])[0];
     if (rep && rep[1] >= 5) f('high', a.name, `error loop: "${rep[0]}" x${rep[1]} in last 30 log lines`);
-    if (errs.some(l => /verdict refused/i.test(l))) f('high', a.name, `portal refusing verdicts: ${errs.find(l => /verdict refused/i.test(l))}`);
+    const ref = errs.filter(l => /verdict refused/i.test(l));
+    if (ref.length) f(ref.length >= 3 ? 'high' : 'low', a.name, `portal refused ${ref.length} verdict(s) in last 30 log lines: ${ref[0]}`);
     const me = p.me;
     if (me?.n >= 20 && me.agree != null && me.agree < 0.9) f('high', a.name, `admin agreement ${(me.agree * 100).toFixed(1)}% over ${me.n}`);
     if (p.adm?.[1] >= 10 && p.adm[0] / p.adm[1] < 0.85) f('high', a.name, `today admin agreement ${p.adm[0]}/${p.adm[1]}`);
