@@ -66,7 +66,7 @@ const judge = it => POOL === 'pc' ? pcJudge(it) : cli === 'codex' ? codexJudge(i
 // Main loop: claim, follow the panel, report each burst. Heartbeat every 2.5 min (the panel frees an account after 7 min of silence).
 const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
 let ACC = null, lastBeat = 0, idleSaid = 0;
-const D = process.env.GH_DISPATCH_TOKEN ? '&d=2' : ''; // d=2: this worker can start run.yml and check.yml
+const D = (process.env.GH_DISPATCH_TOKEN ? '&d=2' : '') + '&cv=1'; // d=2: can start run.yml and check.yml; cv: code version (raise it on each runner change)
 const accQ = () => `/api/acc?v=2&name=${q(ACC)}&worker=${q(WORKER)}&pool=${POOL}&end=${end}${D}`;
 // GitHub's schedule never fires here: the panel asks one worker at a time to start a top-up run (accounts waiting, or runs
 // about to end) or the twice-daily health check. Idle workers get these jobs too, so the chain survives a night of rest.
@@ -82,6 +82,7 @@ let stopping = false; for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process
 while (Date.now() < end - 120000) {
   if (!ACC) {
     const c = await api(`/api/claim?v=2&worker=${q(WORKER)}&pool=${POOL}&end=${end}${D}`);
+    if (c?.retire) { say('newer workers took over, stopping'); break; } // frees this job's slot for them
     if (!c?.name) { await topUp(c); if (Date.now() - idleSaid > 30 * 60000) { say('standing by for an account'); idleSaid = Date.now(); } await sleep(60000); continue; }
     ACC = c.name; if (process.env.GITHUB_ACTIONS) process.stdout.write(`::add-mask::${ACC}\n`); say(POOL === 'pc' ? `running ${ACC}` : 'claimed an account');
   }
