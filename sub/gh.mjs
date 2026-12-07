@@ -8,7 +8,8 @@ const say = m => process.stdout.write(`${new Date().toISOString().slice(11, 19)}
 if (process.env.CLAUDE_CODE_OAUTH_TOKEN) process.env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN.replace(/\s+/g, '');
 import { runFor, ask } from '../core.mjs';
 import { makeJudge } from './judge.mjs';
-const { ACCOUNT, PANEL_URL, PANEL_PASS, CLI = 'claude', ANTHROPIC_API_KEY } = process.env;
+const { PANEL_URL, PANEL_PASS, CLI = 'claude', ANTHROPIC_API_KEY, WORKER = 'w' + Date.now() } = process.env;
+let ACCOUNT = process.env.ACCOUNT;
 const H = { authorization: 'Basic ' + Buffer.from('gh:' + PANEL_PASS).toString('base64') };
 const rules = fs.readFileSync(new URL('../rules.txt', import.meta.url), 'utf8');
 const subs = {}; let cli = CLI; // the panel can switch the tool any time
@@ -41,8 +42,14 @@ const judge = async it => {
     console.log('subscription:', e.message.slice(0, 200)); if (!ANTHROPIC_API_KEY) throw e; subOff = Date.now() + 30 * 60000; }
   return ask(it, { apiKey: ANTHROPIC_API_KEY, rules });
 };
+// claim an account on the panel (names never appear in the public log)
+const claim = async () => (await (await fetch(`${PANEL_URL}/api/claim?worker=${encodeURIComponent(WORKER)}`, { headers: H })).json()).name;
+if (!ACCOUNT) ACCOUNT = await claim();
+if (!ACCOUNT) { say('no free account to run'); process.exit(0); }
+process.stdout.write(`::add-mask::${ACCOUNT}\n`);
 const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
 while (Date.now() < end - 120000) {
+  if (await claim() !== ACCOUNT) { say('account taken by another worker, stopping'); break; } // heartbeat
   const a = await (await fetch(`${PANEL_URL}/api/acc?name=${encodeURIComponent(ACCOUNT)}`, { headers: H })).json();
   if (!a.cookie) { console.log('no sign-in on the panel'); break; }
   if (a.cli === 'cloud') { console.log('switched back to Cloudflare on the panel'); break; }

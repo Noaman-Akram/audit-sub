@@ -11,17 +11,15 @@ jobs:
     outputs: { list: '${{ steps.p.outputs.list }}' }
     steps:
       - id: p
-        run: echo "list=$(curl -s -u "gh:${{ secrets.PANEL_PASS }}" https://audit-cloud.noemakram.workers.dev/api/accounts)" >> "$GITHUB_OUTPUT"
+        run: echo "list=$(curl -s -u "gh:${{ secrets.PANEL_PASS }}" https://audit-cloud.noemakram.workers.dev/api/slots)" >> "$GITHUB_OUTPUT"
   run:
-    name: worker ${{ strategy.job-index }}
+    name: worker ${{ matrix.slot }}
     needs: plan
     if: needs.plan.outputs.list != '[]' && needs.plan.outputs.list != ''
-    strategy: { fail-fast: false, matrix: { acc: '${{ fromJSON(needs.plan.outputs.list) }}' } }
-    concurrency: { group: 'audit-${{ matrix.acc.name }}', cancel-in-progress: false }
+    strategy: { fail-fast: false, matrix: { slot: '${{ fromJSON(needs.plan.outputs.list) }}' } }
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
-      - run: echo "::add-mask::${{ matrix.acc.name }}"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
@@ -38,8 +36,7 @@ jobs:
           echo '{"selectedAuthType":"oauth-personal","security":{"auth":{"selectedType":"oauth-personal"}}}' > ~/.gemini/settings.json
       - run: node sub/gh.mjs
         env:
-          ACCOUNT: ${{ matrix.acc.name }}
-          CLI: ${{ matrix.acc.cli }}
+          WORKER: ${{ github.run_id }}-${{ matrix.slot }}
           RUN_MINUTES: ${{ inputs.minutes || '340' }}
           PANEL_URL: https://audit-cloud.noemakram.workers.dev
           PANEL_PASS: ${{ secrets.PANEL_PASS }}
