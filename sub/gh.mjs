@@ -9,7 +9,8 @@ import { makeJudge } from './judge.mjs';
 const { ACCOUNT, PANEL_URL, PANEL_PASS, CLI = 'claude', ANTHROPIC_API_KEY } = process.env;
 const H = { authorization: 'Basic ' + Buffer.from('gh:' + PANEL_PASS).toString('base64') };
 const rules = fs.readFileSync(new URL('../rules.txt', import.meta.url), 'utf8');
-const sub = makeJudge({ rules, cli: CLI });
+const subs = {}; let cli = CLI; // the panel can switch the tool any time
+const sub = it => (subs[cli] ||= makeJudge({ rules, cli }))(it);
 let subOff = 0; // when the subscription hits its cap, use the API key for 30 min
 const judge = async it => {
   if (Date.now() > subOff) try { return await sub(it); } catch (e) {
@@ -20,6 +21,8 @@ const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
 while (Date.now() < end - 120000) {
   const a = await (await fetch(`${PANEL_URL}/api/acc?name=${encodeURIComponent(ACCOUNT)}`, { headers: H })).json();
   if (!a.cookie) { console.log('no sign-in on the panel'); break; }
+  if (a.cli === 'cloud') { console.log('switched back to Cloudflare on the panel'); break; }
+  if (a.cli) cli = a.cli;
   if (!a.left) { console.log('resting (schedule)'); await new Promise(r => setTimeout(r, 300000)); continue; }
   const lines = [];
   const r = await runFor(Math.min(10, a.left) * 60000, { cookie: a.cookie, target: a.target, judge,

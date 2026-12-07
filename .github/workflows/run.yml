@@ -1,13 +1,21 @@
 name: audit-sub
-# One job per account. Repo variable ACCOUNTS, e.g. [{"name":"SP1","cli":"claude"},{"name":"X","cli":"codex"},{"name":"Y","cli":"gemini"}]
+# Which accounts run here, and with which subscription (claude / codex / gemini), is chosen on the panel.
 on:
-  schedule: [{ cron: '0 */6 * * *' }]   # each job runs ~5h40m, so this keeps it going all day
+  schedule: [{ cron: '*/30 * * * *' }]   # picks up accounts switched on the panel; a running account is not started twice
   workflow_dispatch:
     inputs:
       minutes: { description: 'Minutes to run', default: '340' }
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { list: '${{ steps.p.outputs.list }}' }
+    steps:
+      - id: p
+        run: echo "list=$(curl -s -u "gh:${{ secrets.PANEL_PASS }}" https://audit-cloud.noemakram.workers.dev/api/accounts)" >> "$GITHUB_OUTPUT"
   run:
-    strategy: { fail-fast: false, matrix: { acc: '${{ fromJSON(vars.ACCOUNTS) }}' } }
+    needs: plan
+    if: needs.plan.outputs.list != '[]' && needs.plan.outputs.list != ''
+    strategy: { fail-fast: false, matrix: { acc: '${{ fromJSON(needs.plan.outputs.list) }}' } }
     concurrency: { group: 'audit-${{ matrix.acc.name }}', cancel-in-progress: false }
     runs-on: ubuntu-latest
     timeout-minutes: 355
@@ -15,17 +23,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm i --no-audit --no-fund
-      - name: Install and sign in the CLI
+      - name: Install the three CLIs and sign them in
         env:
           CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
           GEMINI_OAUTH: ${{ secrets.GEMINI_OAUTH }}
         run: |
-          case "${{ matrix.acc.cli }}" in
-            codex)  npm i -g @openai/codex && mkdir -p ~/.codex && printf '%s' "$CODEX_AUTH_JSON" > ~/.codex/auth.json ;;
-            gemini) npm i -g @google/gemini-cli && mkdir -p ~/.gemini && printf '%s' "$GEMINI_OAUTH" > ~/.gemini/oauth_creds.json && echo '{"selectedAuthType":"oauth-personal","security":{"auth":{"selectedType":"oauth-personal"}}}' > ~/.gemini/settings.json ;;
-            *)      npm i -g @anthropic-ai/claude-code ;;
-          esac
+          npm i --no-audit --no-fund
+          npm i -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex @google/gemini-cli
+          mkdir -p ~/.codex ~/.gemini
+          printf '%s' "$CODEX_AUTH_JSON" > ~/.codex/auth.json
+          printf '%s' "$GEMINI_OAUTH" > ~/.gemini/oauth_creds.json
+          echo '{"selectedAuthType":"oauth-personal","security":{"auth":{"selectedType":"oauth-personal"}}}' > ~/.gemini/settings.json
       - run: node sub/gh.mjs
         env:
           ACCOUNT: ${{ matrix.acc.name }}
