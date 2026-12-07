@@ -1,75 +1,102 @@
-// GitHub Actions runner: one account, judged with your subscription CLI (claude or codex), API key as fallback.
-// Gets the sign-in and hours from the Cloudflare panel, reports each burst back so the panel shows it.
-// Env: ACCOUNT, PANEL_URL, PANEL_PASS, CLI (claude|codex), RUN_MINUTES, optional ANTHROPIC_API_KEY.
+// Audit worker: a GitHub Actions job, or one worker on your PC (POOL=pc). It claims an account on the panel and answers its
+// pairs with the engine the panel's allocator picked for it. It follows the panel: when the account moves (engine limit hit,
+// PC on or off, manual pin) it switches engine mid-run, or hands the account back and claims another one.
+// Env: PANEL_URL, PANEL_PASS, WORKER, POOL ('' = GitHub, 'pc'), RUN_MINUTES. PC only: CODEX_HOMES, CLIS, PC_STATE.
 import fs from 'fs';
 // Public repo: logs stay quiet (no account names, products or notes). Details go to the private panel only.
 const say = m => process.stdout.write(`${new Date().toISOString().slice(11, 19)} ${m}\n`); console.log = () => {};
 // pasted tokens often carry line breaks from terminal wrapping
 if (process.env.CLAUDE_CODE_OAUTH_TOKEN) process.env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN.replace(/\s+/g, '');
-import { runFor, ask } from '../core.mjs';
-import { makeJudge } from './judge.mjs';
-const { PANEL_URL, PANEL_PASS, CLI = 'claude', ANTHROPIC_API_KEY, WORKER = 'w' + Date.now() } = process.env;
-let ACCOUNT = process.env.ACCOUNT;
-const H = { authorization: 'Basic ' + Buffer.from('gh:' + PANEL_PASS).toString('base64') };
-const rules = fs.readFileSync(new URL('../rules.txt', import.meta.url), 'utf8');
-const subs = {}; let cli = CLI; // the panel can switch the tool any time
-// Codex pool: lease an account from the panel, rotate when it hits its limit, save refreshed logins back.
 import os from 'os'; import path from 'path';
+import { runFor } from '../core.mjs';
+import { makeJudge, agyUsage } from './judge.mjs';
+const { PANEL_URL, PANEL_PASS, WORKER = 'w' + Date.now(), POOL = '' } = process.env;
+const H = { authorization: 'Basic ' + Buffer.from('gh:' + PANEL_PASS).toString('base64') };
+const api = async (p, body) => { try { const r = await fetch(PANEL_URL + p, body ? { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify(body) } : { headers: H, signal: AbortSignal.timeout(30000) });
+  return r.ok ? await r.json() : null; } catch { return null; } };
+const rules = fs.readFileSync(new URL('../rules.txt', import.meta.url), 'utf8');
+const sleep = ms => new Promise(r => setTimeout(r, ms)), q = encodeURIComponent, ts = () => new Date().toISOString().slice(11, 19);
+const GH = ['agy', 'agyc', 'claude', 'codex'], subs = {};
+let cli = null;
+
+// GitHub, Codex: logins leased from the panel's Codex pool (rotate on limits, save refreshed logins back); none = the job's own login.
 let lease = null;
-// PC mode: local Codex logins (folders), never uploaded. The desktop app's own login (~/.codex) is shared the
-// official way (same folder as Codex app and CLI), so the app stays signed in.
-const HOMES = (process.env.CODEX_HOMES || '').split(';').filter(Boolean), capUntil = {};
-const POOL = process.env.POOL || '', CLIS = (process.env.CLIS || '').split(',').filter(Boolean); let cliOff = 0;
-if (CLIS.length) cli = CLIS[0];
 async function leaseNext(skip = '') {
-  if (HOMES.length) { const h = HOMES.find(h => h !== skip && !(capUntil[h] > Date.now()));
-    lease = h ? { id: h, dir: h, local: true, answers: 0 } : null; if (h) say(`codex: account ${HOMES.indexOf(h) + 1} of ${HOMES.length}`); return; }
-  const r = await (await fetch(`${PANEL_URL}/api/pool/lease?skip=${encodeURIComponent(skip)}`, { headers: H })).json();
-  if (!r.id) { lease = null; return; }
+  const r = await api(`/api/pool/lease?skip=${q(skip)}`);
+  if (!r?.id) { lease = null; return; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cx-')); fs.writeFileSync(path.join(dir, 'auth.json'), r.auth);
   lease = { id: r.id, dir, auth: r.auth, answers: 0 }; say(`codex pool: switched account (${skip ? 'previous capped' : 'start'})`);
 }
-const poolReport = async (extra = {}) => { if (!lease) return; if (lease.local) { if (extra.capped) capUntil[lease.id] = Date.now() + extra.minutes * 60000; return; } const auth = fs.readFileSync(path.join(lease.dir, 'auth.json'), 'utf8');
-  await fetch(`${PANEL_URL}/api/pool/report`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ id: lease.id, auth: auth !== lease.auth ? auth : undefined, answers: lease.answers, ...extra }) });
-  lease.auth = auth; lease.answers = 0; };
-const capped = e => /usage limit|rate.?limit|429|quota|exceeded|too many requests/i.test(e.message || '');
-const sub = async it => {
-  if (cli !== 'codex') return (subs[cli] ||= makeJudge({ rules, cli }))(it);
+const poolReport = async (extra = {}) => { if (!lease) return; const auth = fs.readFileSync(path.join(lease.dir, 'auth.json'), 'utf8');
+  await api('/api/pool/report', { id: lease.id, auth: auth !== lease.auth ? auth : undefined, answers: lease.answers, ...extra }); lease.auth = auth; lease.answers = 0; };
+async function codexJudge(it) {
   subs.codex ||= makeJudge({ rules, cli: 'codex', env: () => lease ? { CODEX_HOME: lease.dir } : {} });
   if (!lease) await leaseNext();
   for (let tries = 0; ; tries++) try { const d = await subs.codex(it); if (lease) lease.answers++; return d; } catch (e) {
-    if (!capped(e) || !lease || tries > 5) throw e;
-    const m = (e.message.match(/(\d+)\s*(hour|hr|minute|min)/i) || []), minutes = m[1] ? +m[1] * (/h/i.test(m[2]) ? 60 : 1) : 60;
-    const old = lease.id; await poolReport({ capped: true, minutes }); await leaseNext(old); if (!lease) throw e;
+    if (!e.limit || !lease || tries > 5) throw e; // no pool (or all capped): the limit goes to the panel, which moves the account
+    const old = lease.id; await poolReport({ capped: true, minutes: e.limit.until ? Math.ceil((e.limit.until - Date.now()) / 60000) : 60 }); await leaseNext(old); if (!lease) throw e;
   }
-};
-let subOff = 0; // when the subscription hits its cap, use the API key for 30 min
-const judge = async it => {
-  if (CLIS.length > 1 && cli !== CLIS[0] && Date.now() > cliOff) { cli = CLIS[0]; say(`back to ${cli}`); }
-  if (CLIS.length > 1 && cli === CLIS[0]) try { return await sub(it); } catch (e) {
-    if (!capped(e)) throw e; cli = CLIS[1]; cliOff = Date.now() + 30 * 60000; say(`${CLIS[0]} capped, using ${cli} for 30 min`); }
-  if (Date.now() > subOff) try { return await sub(it); } catch (e) {
-    console.log('subscription:', e.message.slice(0, 200)); if (!ANTHROPIC_API_KEY) throw e; subOff = Date.now() + 30 * 60000; }
-  return ask(it, { apiKey: ANTHROPIC_API_KEY, rules });
-};
-// claim an account on the panel (names never appear in the public log)
-const claim = async () => (await (await fetch(`${PANEL_URL}/api/claim?worker=${encodeURIComponent(WORKER)}&pool=${POOL}`, { headers: H })).json()).name;
-if (!ACCOUNT) ACCOUNT = await claim();
-if (!ACCOUNT) { say('no free account to run'); process.exit(0); }
-if (process.env.GITHUB_ACTIONS) process.stdout.write(`::add-mask::${ACCOUNT}\n`); else say(`running ${ACCOUNT}`);
-const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
-while (Date.now() < end - 120000) {
-  if (await claim() !== ACCOUNT) { say('account taken by another worker, stopping'); break; } // heartbeat
-  const a = await (await fetch(`${PANEL_URL}/api/acc?name=${encodeURIComponent(ACCOUNT)}`, { headers: H })).json();
-  if (!a.cookie) { console.log('no sign-in on the panel'); break; }
-  if (a.cli === 'cloud') { console.log('switched back to Cloudflare on the panel'); break; }
-  if (POOL === 'pc') { if (a.cli !== 'pc') { say('moved off My PC on the panel'); break; } } else if (a.cli) cli = a.cli;
-  if (!a.left) { console.log('resting (schedule)'); await new Promise(r => setTimeout(r, 300000)); continue; }
-  const lines = [];
-  const r = await runFor(Math.min(10, a.left) * 60000, { cookie: a.cookie, target: a.target, judge,
-    log: l => { lines.push(`${new Date().toISOString().slice(11, 19)} ${l}`); } });
-  await poolReport().catch(() => {});
-  say(`burst done: ${lines.length} lines${r.stop ? ', stopped' : ''}`);
-  await fetch(`${PANEL_URL}/api/report`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ name: ACCOUNT, today: r.today, stop: r.stop, usd: r.usd, lines }) });
-  if (/^signed out/.test(r.stop || '')) break;
 }
+
+// PC: its own tools in order (CLIS, e.g. codex,agy). Codex logins are folders (CODEX_HOMES), never uploaded. Limits are shared
+// by this PC's workers through a small state file, and pc/start.mjs reports them to the panel.
+const HOMES = (process.env.CODEX_HOMES || '').split(';').filter(Boolean), CLIS = (process.env.CLIS || '').split(',').filter(Boolean), STATE = process.env.PC_STATE;
+const st = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { return {}; } };
+const stSet = f => { if (!STATE) return; const s = st(); f(s); const t = `${STATE}.${process.pid}`; fs.writeFileSync(t, JSON.stringify(s)); fs.renameSync(t, STATE); };
+async function untilOf(e, tool) { // a limit without a reset time: Antigravity tells its resets in `agy usage`
+  if (e.limit?.until) return e.limit.until;
+  if (tool.startsWith('agy')) { const u = await agyUsage(), p = u?.[tool === 'agyc' ? 'claude' : 'gemini'];
+    const w = [p?.h5, p?.week].filter(x => x && x.reset > Date.now()).sort((x, y) => x.left - y.left)[0]; if (w) return w.reset; }
+  return Date.now() + 60 * 60000;
+}
+async function pcJudge(it) {
+  for (const tool of CLIS) {
+    const s = st(), now = Date.now();
+    if (tool === 'codex') { for (const h of HOMES) { if ((s.codex?.[h] || 0) > now) continue;
+      try { return await (subs['cx:' + h] ||= makeJudge({ rules, cli: 'codex', env: () => ({ CODEX_HOME: h }) }))(it); }
+      catch (e) { if (!e.limit) throw e; const t = await untilOf(e, 'codex'); stSet(x => (x.codex ||= {})[h] = t); say(`codex login ${HOMES.indexOf(h) + 1} capped`); } } continue; }
+    if ((s[tool] || 0) > now) continue;
+    try { return await (subs[tool] ||= makeJudge({ rules, cli: tool }))(it); }
+    catch (e) { if (!e.limit) throw e; const t = await untilOf(e, tool); stSet(x => x[tool] = t); say(`${tool} capped`); }
+  }
+  throw Object.assign(new Error('every tool on this PC is capped'), { limit: { until: 0 }, by: 'pc' });
+}
+const judge = it => POOL === 'pc' ? pcJudge(it) : cli === 'codex' ? codexJudge(it) : (subs[cli] ||= makeJudge({ rules, cli }))(it);
+
+// Main loop: claim, follow the panel, report each burst. Heartbeat every 2.5 min (the panel frees an account after 7 min of silence).
+const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
+let ACC = null, lastBeat = 0, idleSaid = 0;
+const accQ = () => `/api/acc?v=2&name=${q(ACC)}&worker=${q(WORKER)}&pool=${POOL}&end=${end}`;
+const release = async why => { if (ACC) { await api('/api/release', { name: ACC, worker: WORKER }); say(`handed the account back (${why})`); } ACC = null; };
+const halt = async () => { if (Date.now() - lastBeat < 150000) return false; const a = await api(accQ()); if (!a) return false; lastBeat = Date.now(); return !a.own || a.cli !== (POOL === 'pc' ? 'pc' : cli) || !a.left; };
+let stopping = false; for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, async () => { if (stopping) return; stopping = true; await release('stopping'); process.exit(0); });
+while (Date.now() < end - 120000) {
+  if (!ACC) {
+    const c = await api(`/api/claim?v=2&worker=${q(WORKER)}&pool=${POOL}&end=${end}`);
+    if (!c?.name) { if (Date.now() - idleSaid > 30 * 60000) { say('standing by for an account'); idleSaid = Date.now(); } await sleep(60000); continue; }
+    ACC = c.name; if (process.env.GITHUB_ACTIONS) process.stdout.write(`::add-mask::${ACC}\n`); say(POOL === 'pc' ? `running ${ACC}` : 'claimed an account');
+  }
+  const a = await api(accQ()); if (!a) { await sleep(30000); continue; } lastBeat = Date.now();
+  if (!a.own) { say('account moved to another worker'); ACC = null; continue; }
+  if (!a.cookie) { await release('no sign-in'); continue; }
+  if (!a.left) { await release('resting'); continue; }
+  if (POOL === 'pc' ? a.cli !== 'pc' : !GH.includes(a.cli) && a.cli !== 'wait') { await release(`moved to ${a.cli === 'pc' ? 'the PC' : a.cli}`); continue; }
+  if (a.cli === 'wait') { say('no engine has room, waiting'); await sleep(120000); continue; }
+  if (POOL !== 'pc' && cli !== a.cli) { say(`engine: ${a.cli}`); cli = a.cli; }
+  if (a.want_usage && cli?.startsWith('agy')) { const u = await agyUsage(); if (u) await api('/api/engine', { usage: u }); }
+  const lines = [], t0 = Date.now();
+  const r = await runFor(Math.min(10, a.left) * 60000, { cookie: a.cookie, target: a.target, judge, halt, log: l => lines.push(`${ts()} ${l}`) });
+  await poolReport().catch(() => {});
+  say(`burst: ${lines.length} lines${r.limit ? ', limit hit' : r.err ? ', errors' : r.halted ? ', moved' : ''}`);
+  await api('/api/report', { name: ACC, today: r.today, stop: r.stop, usd: r.usd, lines, err: r.err || null });
+  if (r.limit && POOL !== 'pc') { // tell the panel at once: it marks the engine capped and moves every account off it
+    if (cli.startsWith('agy')) { const u = await agyUsage(); if (u) await api('/api/engine', { usage: u }); }
+    await api('/api/engine', { id: cli, capped_until: r.limit.until || -1, error: `${r.limit.auth ? 'signed out: ' : ''}${r.limit.error || 'limit'}` });
+  }
+  if (r.limit && POOL === 'pc') await sleep(60000); // pc/start.mjs reports the PC's tools; the panel moves the account if none is left
+  if (r.err) { await api('/api/engine', { id: POOL === 'pc' ? 'pc' : cli, error: r.err }); await sleep(30000); }
+  if (/^signed out/.test(r.stop || '')) await release('signed out');
+  else if (r.stop) await sleep(300000); // daily cap reached: look again in 5 min
+  else if (Date.now() - t0 < 60000 && !r.limit && !r.halted && !r.err) await sleep(60000); // queue empty or portal hiccup
+}
+await release('run ending');

@@ -23,8 +23,45 @@ async function photo(url, file) {
   const r = await fetch(url.replace(/^http:/, 'https:')); if (!r.ok) return null;
   fs.writeFileSync(file, Buffer.from(await r.arrayBuffer())); return file;
 }
+// Usage limits: each CLI says it differently. limitOf() turns an error into { until } (epoch ms, 0 = unknown) or null.
+const MON = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+function clock(h, m, ap, tz) { // next time it is h:m (am/pm) in tz (default: this machine's zone)
+  h = +h % 12 + (/p/i.test(ap || '') ? 12 : 0); if (!ap && +h < 12 && h === 0) h = 0;
+  const now = new Date(); let t;
+  if (tz) { try { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(now).map(x => [x.type, x.value]));
+    const off = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(+now / 60000) * 60000; t = Date.UTC(+p.year, +p.month - 1, +p.day, h, +m || 0) - off; } catch { tz = null; } }
+  if (!tz) { const d = new Date(now); d.setHours(h, +m || 0, 0, 0); t = +d; }
+  return t <= +now ? t + 86400000 : t;
+}
+export function limitOf(err, cli) {
+  const m = String(err?.message || err || ''), now = Date.now();
+  const auth = /authentication expired|log ?back in|not (?:logged|signed) in|please (?:log|sign) ?in|invalid_grant|unauthenticated|token (?:has been )?(?:expired|revoked)|refresh token/i.test(m);
+  const lim = /usage limit|limit reached|hit your (?:usage )?limit|rate.?limit|resource.?exhausted|quota|exhausted|too many requests|\b429\b|out of credits/i.test(m);
+  if (!auth && !lim) return null;
+  if (auth) return { until: now + 60 * 60000, auth: true };
+  let x;
+  if ((x = m.match(/\|(\d{10})\b/))) return { until: +x[1] * 1000 }; // Claude: "usage limit reached|1733580000"
+  if ((x = m.match(/try again (?:in|after)\s+((?:\d+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|s)[\s,and]*)+)/i))) {
+    let ms = 0; for (const [, n, u] of x[1].matchAll(/(\d+)\s*(d|h|m|s)/gi)) ms += +n * { d: 86400000, h: 3600000, m: 60000, s: 1000 }[u.toLowerCase()]; if (ms) return { until: now + ms }; }
+  if ((x = m.match(/try again at\s+([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})?,?\s*(\d{1,2}):(\d{2})\s*(am|pm)?/i))) {
+    const d = new Date(+(x[3] || new Date().getFullYear()), MON.indexOf(x[1].toLowerCase()), +x[2]); let h = +x[4] % 12 + (/p/i.test(x[6] || '') ? 12 : 0); if (!x[6]) h = +x[4];
+    d.setHours(h, +x[5], 0, 0); if (+d > now) return { until: +d }; }
+  if ((x = m.match(/(?:try again at|resets?(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*\(([A-Za-z_]+\/[A-Za-z_]+)\))?/i))) return { until: clock(x[1], x[2], x[3], x[4]) };
+  return { until: 0 }; // limit with no reset time: the caller picks a default
+}
+// `agy usage`: "Gemini Models<TAB>Weekly Limit Remaining<TAB>57%<TAB>2026-12-12T21:55:51Z" per line -> { gemini: { week, h5 }, claude: { week, h5 } }
+export function parseAgyUsage(txt) {
+  const u = {};
+  for (const l of String(txt).split(/\r?\n/)) { const c = l.split('\t'); if (c.length < 4) continue;
+    const pool = /gemini/i.test(c[0]) ? 'gemini' : /claude|gpt/i.test(c[0]) ? 'claude' : null, win = /week/i.test(c[1]) ? 'week' : /five|5/i.test(c[1]) ? 'h5' : null;
+    if (pool && win) (u[pool] ||= {})[win] = { left: parseFloat(c[2]), reset: Date.parse(c[3]) || 0 }; }
+  return Object.keys(u).length ? u : null;
+}
+export const agyUsage = async () => parseAgyUsage(await run('agy', ['usage'], '', 30000).catch(() => ''));
 export function makeJudge({ rules, cli = 'claude', model = 'sonnet', env = () => ({}) }) {
-  const agyModel = process.env.AGY_MODEL || (model !== 'sonnet' ? model : 'gemini-4-hydrogen-low'); // ids carry the effort; hydrogen-low won the 2026-12-07 bench (88%, 11 s a pair)
+  // ids carry the effort. hydrogen-low won the 2026-12-07 bench (88%, 11 s a pair). agyc = the Antigravity Claude/GPT pool.
+  const agyModel = cli === 'agyc' ? process.env.AGYC_MODEL || 'claude-opus-5-5-low' : process.env.AGY_MODEL || (model !== 'sonnet' ? model : 'gemini-4-hydrogen-low');
+  const by = cli;
   return async it => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pair-'));
     const a = await photo(it.amazon.image_url, path.join(dir, 'amazon.jpg')), b = await photo(it.competitor.image_url, path.join(dir, 'competitor.jpg'));
@@ -35,13 +72,14 @@ export function makeJudge({ rules, cli = 'claude', model = 'sonnet', env = () =>
     try {
       const out = cli === 'codex'
         ? await run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-c', `model_reasoning_effort=${process.env.CODEX_EFFORT || 'low'}`, ...[a, b].filter(Boolean).flatMap(f => ['-i', f]), '-'], prompt, 150000, env())
-        : cli === 'agy' // Antigravity CLI (Google AI Pro sign-in); plan mode = read-only
+        : cli === 'agy' || cli === 'agyc' // Antigravity CLI (Google AI Pro sign-in); plan mode = read-only
         ? await run('agy', ['-p', prompt, '--add-dir', dir, '--mode', 'plan', '--print-timeout', '140s', '--model', agyModel], '', 150000, env())
         : cli === 'gemini' // Gemini CLI (Google sign-in, the same account as Antigravity): @path attaches a file
         ? await run('gemini', ['--skip-trust', '-p', prompt.replace(a || '\0', '@' + a).replace(b || '\0', '@' + b)], '')
         : await run('claude', ['-p', '--model', model, '--allowedTools', 'Read', '--add-dir', dir], prompt);
       const m = [...out.matchAll(/KEY\s*([1-5])\s*\|?\s*([^\n]*)/g)].pop();
-      return { key: m ? +m[1] : null, note: m && m[1] !== '1' ? human(m[2]) : '', usd: 0 };
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+      if (!m) { const l = limitOf(out, cli); if (l) throw Object.assign(new Error(out.slice(-300)), { limit: l, by }); } // some CLIs print the limit and exit 0
+      return { key: m ? +m[1] : null, note: m && m[1] !== '1' ? human(m[2]) : '', usd: 0, by };
+    } catch (e) { e.by ||= by; if (!e.limit) { const l = limitOf(e, cli); if (l) e.limit = l; } throw e; } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };
 }

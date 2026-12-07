@@ -76,12 +76,15 @@ export async function askGemini(it, { key, rules, model = 'gemini-flash-latest',
 }
 
 // One account for up to `ms` milliseconds. cookie = the dash_session value. Returns what happened; never throws.
-export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, spent = 0, budget = 50, maxReq = 1e9, judge = null, log = console.log }) {
+// judge errors: e.limit = { until } means the engine hit its usage limit (the burst ends at once so the caller can switch engine);
+// other errors back off and end the burst after 5 in a row (out.err). halt(): async, true = stop now (account moved or taken).
+export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, spent = 0, budget = 50, maxReq = 1e9, judge = null, log = console.log, halt = null }) {
   const H = { cookie: `dash_session=${cookie}`, 'content-type': 'application/json', accept: 'application/json', referer: `${BASE}/audit` };
   const end = Date.now() + ms, out = { done: 0, usd: 0, today: null, stop: null };
-  let stage = 1;
+  let stage = 1, fails = 0;
   let req = 0; // Cloudflare free plan: 50 requests per run, each pair uses up to 3
   while (Date.now() < end - 3000 && req + 3 <= maxReq) {
+    if (halt && await halt()) { out.halted = true; break; }
     req += 2; // next + verdict; the AI call adds one
     const t0 = Date.now(), res = await fetch(`${BASE}/api/audit/next?stage=${stage}`, { headers: H });
     if (res.status === 401 || res.status === 403) { out.stop = 'signed out: sign in again'; break; }
@@ -97,8 +100,12 @@ export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, 
     let d = rule(it), by = 'rules', note = '';
     if (!d.key) {
       if (spent + out.usd >= budget) { out.stop = `API budget $${budget} reached`; break; }
-      req += judge?.reqs || 1; try { const a = await (judge ? judge(it) : ask(it, { apiKey, rules, model })); out.usd += a.usd; d = { key: a.key }; note = a.note; by = 'claude'; }
-      catch (e) { log(`claude error: ${e.status || ''} ${e.message}`); await sleep(5000); continue; }
+      req += judge?.reqs || 1; try { const a = await (judge ? judge(it) : ask(it, { apiKey, rules, model })); out.usd += a.usd; d = { key: a.key }; note = a.note; by = a.by || (judge ? 'ai' : 'api'); fails = 0; }
+      catch (e) { const who = e.by || (judge ? 'ai' : 'api');
+        if (e.limit) { out.limit = { ...e.limit, by: who, error: String(e.message || e).slice(0, 300) }; log(`${who} limit reached${e.limit.until ? `, resets ${new Date(e.limit.until).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}`); break; }
+        log(`${who} error: ${e.status || ''} ${String(e.message || e).slice(0, 200)}`);
+        if (++fails >= 5) { out.err = `${who}: ${String(e.message || e).slice(0, 200)}`; break; }
+        await sleep(5000 * 2 ** (fails - 1)); continue; }
       if (!d.key) { log(`no answer for ${it.amazon.title.slice(0, 50)}, skipped`); continue; }
     }
     // Human pace: at least the portal's minimum, plus a few random seconds.
