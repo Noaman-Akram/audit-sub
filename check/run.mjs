@@ -34,8 +34,8 @@ try {
 // Rule flags of sev high always stand (they are portal facts); the AI confirms, adds, and writes the summary.
 const issues = ai?.issues?.filter(i => i?.text && ['high', 'low'].includes(i.sev)) || [];
 for (const fl of flags.filter(x => x.sev === 'high'))
-  if (!issues.some(i => i.sev === 'high' && (fl.account ? i.account === fl.account : !i.account && i.text.slice(0, 12) === fl.text.slice(0, 12))))
-    issues.push({ ...fl, text: '[rule] ' + fl.text });
+  if (!issues.some(i => i.sev === 'high' && (fl.account ? i.account === fl.account : fl.about ? fl.about.includes(i.account) : !i.account)))
+    issues.push({ sev: fl.sev, ...(fl.account && { account: fl.account }), text: '[rule] ' + fl.text });
 if (!ai) issues.push({ sev: 'high', text: `health check could not ask Claude (rule checks only): ${hide(why).trim().slice(0, 150)}` });
 if (heal) {
   if (dry) issues.push({ sev: 'low', text: 'self-heal: would dispatch run.yml (dry run)' });

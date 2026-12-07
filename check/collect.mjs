@@ -111,7 +111,7 @@ export async function collect({ mock, plant } = {}) {
     return { ...a, p: acc?.cookie ? await portal(acc.cookie, (a.today || 0) - tol) : { err: 'no sign-in' } };
   });
 
-  const flags = [], f = (sev, account, text) => flags.push({ sev, ...(account && { account }), text });
+  const flags = [], f = (sev, account, text, about) => flags.push({ sev, ...(account && { account }), text, ...(about && { about }) }); // about: accounts a system flag concerns
   const now = Date.now(), works = a => (a.left > 0 || a.left == null && ['ok', 'warn'].includes(a.state)) && a.on !== false && !a.stop;
   for (const a of accs) {
     const p = a.p, last = p.last ? ago(p.last) : null;
@@ -135,11 +135,11 @@ export async function collect({ mock, plant } = {}) {
   }
   for (const e of st.engines || []) if (ms(e.capped_until) > now) {
     const stuck = accs.filter(a => a.runner === e.id && works(a));
-    if (stuck.length) f(stuck.some(a => a.auto) ? 'high' : 'low', null, `${e.id} capped for ${Math.round((ms(e.capped_until) - now) / 60000)} more min but ${stuck.length} working account(s) still on it: ${stuck.map(a => a.name).join(', ')}`);
+    if (stuck.length) f(stuck.some(a => a.auto) ? 'high' : 'low', null, `${e.id} capped for ${Math.round((ms(e.capped_until) - now) / 60000)} more min but ${stuck.length} working account(s) still on it: ${stuck.map(a => a.name).join(', ')}`, stuck.map(a => a.name));
   }
   const onPc = accs.filter(a => a.runner === 'pc' && works(a)); // PC heartbeat: its own field or its workers' claims (gh_owner pc-*)
   const pcSeen = Math.max(ms(st.pc?.last_seen) || 0, ...accs.filter(a => /^pc-/.test(a.gh_owner || '')).map(a => ms(a.gh_seen) || 0));
-  if (onPc.length && (!pcSeen || ago(pcSeen) > 15)) f('high', null, `PC last seen ${pcSeen ? ago(pcSeen) + ' min ago' : 'never'} but ${onPc.length} account(s) are on the PC`);
+  if (onPc.length && (!pcSeen || ago(pcSeen) > 15)) f('high', null, `PC last seen ${pcSeen ? ago(pcSeen) + ' min ago' : 'never'} but ${onPc.length} account(s) are on the PC`, onPc.map(a => a.name));
   const flaky = accs.filter(a => errLines(a.log).some(outage)).length;
   if (flaky) f('low', null, `portal hiccups/unreachable in recent logs of ${flaky} account(s) (portal side)`);
   const ghWork = accs.filter(a => GHR.includes(a.runner) && works(a));
@@ -152,14 +152,14 @@ export async function collect({ mock, plant } = {}) {
   const n = x => x ?? '-', pct = x => x ? `${x[0]}/${x[1]}` : '-';
   const L = [
     `now ${new Date().toISOString().slice(0, 16)}Z (Cairo ${new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date())}), panel source=${st.src}`,
-    'accounts: name|runner|auto|left min|panel today|portal today|last answer min ago|answers last 60m|rate/h|verdicts today (last 200)|admin agree all-time (n)|admin agree (last 200)|peer agree (last 200)|worker seen min ago|stop|err|recent errors',
+    'accounts: name|runner|auto|left min|panel today|portal today|last answer min ago|answers last 60m|rate/h|verdict counts today (of last 200)|admin agree all-time (n)|admin agree (last 200)|peer agree (last 200)|worker seen min ago|stop|err|recent errors',
     ...accs.map(a => { const p = a.p, me = p.me || {};
       return [a.name, a.runner, a.auto ? 'auto' : '-', n(a.left), n(a.today), p.out ? 'SIGNED OUT' : p.err ? 'ERR ' + p.err : n(p.today), p.last ? ago(p.last) : '-', n(p.h1),
-        a.rate != null ? Math.round(a.rate) : '-', p.mix ? Object.entries(p.mix).map(([k, v]) => k[0] + (k.includes('size') ? 'z' : k.includes('variant') ? 'v' : '') + v).join(' ') : '-',
+        a.rate != null ? Math.round(a.rate) : '-', p.mix ? Object.entries(p.mix).map(([k, v]) => `${k}:${v}`).join(' ') : '-',
         me.agree != null ? `${(me.agree * 100).toFixed(1)}% (${me.n})` : '-', pct(p.adm), pct(p.peer), a.gh_seen ? ago(a.gh_seen) : '-',
         a.stop || '-', a.err ? String(a.err).slice(0, 80) : '-', [...new Set(errLines(a.log))].slice(-2).join(' / ') || '-'].join('|'); }),
     `github run.yml last 12h: ${gh.err || `runs ${gh.runs} (active ${gh.active_runs}), workers alive ${gh.alive}, queued ${gh.queued}, idle exits (no free account) ${gh.idle_exits}, finished after work ${gh.finished}, cancelled ${gh.cancelled}, failed ${gh.failed.length}${gh.failed.length ? ': ' + gh.failed.slice(0, 4).join('; ') : ''}`}`,
-    `engines: ${(st.engines || []).map(e => `${e.id} capped ${ms(e.capped_until) > now ? Math.round((ms(e.capped_until) - now) / 60000) + ' more min' : 'no'} usage ${JSON.stringify(e.usage ?? '-').slice(0, 80)} err ${e.last_error ? String(e.last_error).slice(0, 60) : '-'}`).join('; ') || 'n/a'}`,
+    `engines: ${(st.engines || []).map(e => `${e.id}: ${ms(e.capped_until) > now ? `AT CAP for ${Math.round((ms(e.capped_until) - now) / 60000)} more min` : 'not at cap'}, usage ${JSON.stringify(e.usage ?? '-').slice(0, 80)} err ${e.last_error ? String(e.last_error).slice(0, 60) : '-'}`).join('; ') || 'n/a'}`,
     `pc: ${st.pc ? `last seen ${pcSeen ? ago(pcSeen) : '-'} min ago, slots ${n(st.pc.slots)}, use ${JSON.stringify(st.pc.use ?? '-').slice(0, 60)}` : 'n/a'}`,
     'rule flags:', ...(flags.length ? flags.map(x => `- ${x.sev} ${x.account ? x.account + ': ' : ''}${x.text}`) : ['- none']),
   ];
