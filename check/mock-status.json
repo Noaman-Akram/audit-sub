@@ -5,6 +5,8 @@
       "log": ["14:01:10 410 1 claude | Lux soap 120 g"], "_portal": { "today": 412, "last": "ago:1", "h1": 118, "mix": { "same": 260, "different": 120, "other_size": 30 }, "me": { "agree": 0.968, "n": 120, "total": 5200 } } },
     { "name": "mock-stall", "runner": "agy", "auto": true, "today": 180, "rate": 110, "target": 5000, "left": 140, "ran": "ago:4", "gh_owner": "1-1", "gh_seen": "ago:4",
       "log": ["12:00:01 180 1 claude | Pepsi 330 ml"], "_portal": { "today": 180, "last": "ago:125", "h1": 0, "mix": { "same": 120, "different": 60 }, "me": { "agree": 0.97, "n": 80, "total": 3100 } } },
+    { "name": "mock-quiet42", "runner": "agy", "auto": true, "today": 37, "rate": 60, "target": 5000, "left": 118, "ran": "ago:42", "gh_owner": "1-5", "gh_seen": "ago:2",
+      "log": ["14:24:01 37 1 rules | Pistachios 13 g"], "_portal": { "today": 37, "last": "ago:42", "h1": 0, "mix": { "same": 20, "different": 17 }, "me": { "agree": 0.96, "n": 30, "total": 37 } } },
     { "name": "mock-inflated", "runner": "claude", "auto": true, "today": 900, "rate": 130, "target": 5000, "left": 60, "ran": "ago:2", "gh_owner": "1-2", "gh_seen": "ago:2",
       "log": ["14:02:01 900 1 claude | Nido 1.8 kg"], "_portal": { "today": 312, "last": "ago:2", "h1": 110, "mix": { "same": 200, "different": 112 }, "me": { "agree": 0.96, "n": 60, "total": 2800 } } },
     { "name": "mock-loop", "runner": "codex", "auto": true, "today": 55, "rate": 90, "target": 5000, "left": 80, "ran": "ago:1", "gh_owner": "1-3", "gh_seen": "ago:1",

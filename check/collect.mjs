@@ -13,7 +13,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ms = t => typeof t === 'number' ? t : Date.parse(t);
 const ago = t => t ? Math.round((Date.now() - ms(t)) / 60000) : null; // minutes
 const cday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }), cairoDay = t => cday.format(new Date(t));
-const cairoHour = () => +new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', hourCycle: 'h23' }).format(new Date()); // accounts start 8-11 am
+const RECHECK = +(process.env.RECHECK_MIN ?? 6); // minutes before a silent account is read again
+// newest answer line in the panel log ("HH:MM:SS today key by | title"), used when the portal cannot be read
+const panelLast = log => { const l = (Array.isArray(log) ? log : []).findLast(x => /^\d\d:\d\d:\d\d \d+ [1-5] /.test(x)); if (!l) return null;
+  const d = new Date(); d.setUTCHours(...l.slice(0, 8).split(':').map(Number), 0); if (d > Date.now()) d.setUTCDate(d.getUTCDate() - 1); return d.toISOString(); };
 const pmap = async (xs, n, f) => { const out = []; let i = 0;
   await Promise.all(Array.from({ length: n }, async () => { while (i < xs.length) { const k = i++; out[k] = await f(xs[k]); } })); return out; };
 
@@ -109,17 +112,32 @@ export async function collect({ mock, plant } = {}) {
     if (a.left == null) a.left = acc?.left ?? null;
     if (a.left === 0 && CLOUD.includes(a.runner) && a.state) a.left = ['ok', 'warn'].includes(a.state) ? null : 0; // /api/acc says 0 for cloud
     const tol = Math.max(10, Math.ceil((a.today || 0) * 0.05)); // panel may lag; only "panel above portal" is wrong
-    return { ...a, p: acc?.cookie ? await portal(acc.cookie, (a.today || 0) - tol) : { err: 'no sign-in' } };
+    return { ...a, _c: acc?.cookie, p: acc?.cookie ? await portal(acc.cookie, (a.today || 0) - tol) : { err: 'no sign-in' } };
   });
 
-  const flags = [], f = (sev, account, text, about) => flags.push({ sev, ...(account && { account }), text, ...(about && { about }) }); // about: accounts a system flag concerns
   const now = Date.now(), works = a => (a.left > 0 || a.left == null && ['ok', 'warn'].includes(a.state)) && a.on !== false && !a.stop;
+  // Stall: in a work session (left > 0) with no answer for 30+ min. Right after a break a session looks the same for a
+  // few minutes, so suspects are read again after RECHECK min (fresh left, newest portal answer); still silent = stalled.
+  const lastOf = a => a.p.last || (a.p.err ? panelLast(a.log) : null);
+  let quiet = accs.filter(a => isQuiet(a)), real = quiet.filter(a => !a._portal);
+  if (real.length && RECHECK > 0) {
+    await sleep(RECHECK * 60000);
+    const st2 = st.src === 'status' ? await get(`${PANEL}/api/status`, H, 2) : null;
+    await pmap(real, 3, async a => {
+      const b = st2?.accounts?.find(x => x.name === a.name); if (b) Object.assign(a, { left: b.left, stop: b.stop, on: b.on });
+      const j = await get(`${PORTAL}/api/audit/mine?limit=1&offset=0`, { cookie: `dash_session=${a._c}`, accept: 'application/json' });
+      if (j?.rows?.[0]) a.p.last = j.rows[0].ts;
+    });
+    quiet = quiet.filter(a => isQuiet(a));
+  }
+  function isQuiet(a) { const t = lastOf(a); return works(a) && !a.p.out && (t == null || ago(t) > 30); }
+  const flags = [], f = (sev, account, text, about) => flags.push({ sev, ...(account && { account }), text, ...(about && { about }) }); // about: accounts a system flag concerns
+  for (const a of quiet) { const t = lastOf(a);
+    f('high', a.name, `${a.left ?? '?'} min of work left but no answer ${t ? `for ${ago(t)} min` : 'today'}${a.p.last ? '' : ' (panel log; portal unreadable)'}${a._portal || !RECHECK ? '' : `, still silent ${RECHECK} min later`}`); }
   for (const a of accs) {
     const p = a.p, last = p.last ? ago(p.last) : null;
     if (p.out) f('high', a.name, 'portal refuses the sign-in (signed out)');
     if (a.stop && !/target .* reached/.test(a.stop)) f(/signed out|pause|requal|refus|budget|block/i.test(a.stop) ? 'high' : 'low', a.name, `stopped: ${String(a.stop).slice(0, 80)}`);
-    if (works(a) && !p.err && !p.out && (last == null || last > 30))
-      f(last == null ? (cairoHour() >= 12 ? 'high' : 'low') : last > 60 ? 'high' : 'low', a.name, `${a.left ?? '?'} min of work left but portal's last answer ${last == null ? 'none today' : last + ' min ago'}${last != null && last <= 60 ? ' (maybe a meal break)' : ''}`);
     // panel above the portal = counts not from the portal. Skip when the panel still shows yesterday (no answer today yet).
     const pt = typeof p.today === 'number' ? p.today : null, fresh = a.ran ? cairoDay(a.ran) === cairoDay(now) : pt !== 0;
     const above = String(p.today).startsWith('<') || pt != null && a.today > pt + Math.max(10, pt * 0.05);
@@ -158,7 +176,7 @@ export async function collect({ mock, plant } = {}) {
     `now ${new Date().toISOString().slice(0, 16)}Z (Cairo ${new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date())}), panel source=${st.src}`,
     'accounts: name|runner|auto|left min|panel today|portal today|last answer min ago|answers last 60m|rate/h|verdict counts today (of last 200)|admin agree all-time (n)|admin agree (last 200)|peer agree (last 200)|worker seen min ago|stop|err|recent errors',
     ...accs.map(a => { const p = a.p, me = p.me || {};
-      return [a.name, a.runner, a.auto ? 'auto' : '-', n(a.left), n(a.today), p.out ? 'SIGNED OUT' : p.err ? 'ERR ' + p.err : n(p.today), p.last ? ago(p.last) : '-', n(p.h1),
+      return [a.name, a.runner, a.auto ? 'auto' : '-', n(a.left), n(a.today), p.out ? 'SIGNED OUT' : p.err ? 'ERR ' + p.err : n(p.today), lastOf(a) ? ago(lastOf(a)) + (p.last ? '' : ' (panel)') : '-', n(p.h1),
         a.rate != null ? Math.round(a.rate) : '-', p.mix ? Object.entries(p.mix).map(([k, v]) => `${k}:${v}`).join(' ') : '-',
         me.agree != null ? `${(me.agree * 100).toFixed(1)}% (${me.n})` : '-', pct(p.adm), pct(p.peer), a.gh_seen ? ago(a.gh_seen) : '-',
         a.stop || '-', a.err ? String(a.err).slice(0, 80) : '-', [...new Set(errLines(a.log))].slice(-2).join(' / ') || '-'].join('|'); }),
@@ -168,7 +186,8 @@ export async function collect({ mock, plant } = {}) {
     `pc: ${st.pc ? `last seen ${pcSeen ? ago(pcSeen) : '-'} min ago, slots ${n(st.pc.slots)}, use ${JSON.stringify(st.pc.use ?? '-').slice(0, 60)}` : 'n/a'}`,
     'rule flags:', ...(flags.length ? flags.map(x => `- ${x.sev} ${x.account ? x.account + ': ' : ''}${x.text}`) : ['- none']),
   ];
-  return { digest: L.join('\n'), flags, heal, names: accs.map(a => a.name) };
+  return { digest: L.join('\n'), flags, heal, names: accs.map(a => a.name),
+    brief: accs.map(a => `${a.runner} left=${a.left ?? '-'} last=${lastOf(a) ? ago(lastOf(a)) : '-'}m h1=${a.p.h1 ?? '-'} today=${a.today ?? '-'}/${a.p.out ? 'out' : a.p.err ? 'err' : a.p.today ?? '-'}`) };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) { // node check/collect.mjs [--mock f | --plant f]

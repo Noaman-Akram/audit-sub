@@ -12,13 +12,21 @@ const H = { authorization: 'Basic ' + Buffer.from('gh:' + process.env.PANEL_PASS
 const CI = !!process.env.GITHUB_ACTIONS;
 if (process.env.CLAUDE_CODE_OAUTH_TOKEN) process.env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN.replace(/\s+/g, '');
 
-const t0 = Date.now(), { digest, flags, heal, names } = await collect({ mock, plant });
+// Workers dispatch this when the last check is old (GitHub never fires the schedule here): skip if a recent one exists,
+// so queued or repeated dispatches never post twice.
+const older = +process.env.IF_OLDER_THAN_H || 0;
+if (older && !dry) {
+  const last = await (await fetch(`${PANEL}/api/health`, { headers: H })).json().catch(() => ({}));
+  const age = last?.at ? (Date.now() - Date.parse(last.at)) / 3600e3 : Infinity;
+  if (age < older) { console.log(`skipped: last check ${age.toFixed(1)} h ago (< ${older} h)`); process.exit(0); }
+}
+const t0 = Date.now(), { digest, flags, heal, names, brief } = await collect({ mock, plant });
 // Public repo: account names never reach the job log.
 if (CI) for (const n of names) process.stdout.write(`::add-mask::${n}\n`);
 const esc = n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), order = names.map((n, i) => [n, i]).sort((x, y) => y[0].length - x[0].length);
 const hide = s => order.reduce((t, [n, i]) => t.replace(new RegExp(`(?<![\\w-])${esc(n)}(?![\\w-])`, 'g'), `acct${i + 1}`), String(s));
 console.log(`digest: ${names.length} accounts, ${digest.length} chars, ${flags.length} rule flags, ${Math.round((Date.now() - t0) / 1000)} s`);
-if (!CI) console.log(digest);
+if (CI) brief.forEach((b, i) => console.log(`  acct${i + 1} ${b}`)); else console.log(digest); // numbers only in the public log
 
 const SYSTEM = fs.readFileSync(new URL('./prompt.txt', import.meta.url), 'utf8');
 const r = spawnSync('claude', ['-p', '--model', 'opus', '--effort', 'low', '--tools', '', '--system-prompt', SYSTEM,

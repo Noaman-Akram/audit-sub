@@ -6,12 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       mode: { description: 'live; plant = live plus planted faults, not posted; mock = offline faults, not posted', type: choice, options: [live, plant, mock], default: live }
+      if_older_than: { description: 'Skip unless the last posted check is older than this many hours (workers send 12)', default: '0' }
 permissions: { actions: write, contents: read }   # actions: write lets it restart run.yml when no worker is alive
-concurrency: { group: health-check }
+concurrency: { group: health-check, cancel-in-progress: false }   # one at a time; a queued duplicate then skips (if_older_than)
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30   # slow portal (up to ~8 min) + 6 min recheck of silent accounts
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,3 +23,4 @@ jobs:
           PANEL_PASS: ${{ secrets.PANEL_PASS }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
+          IF_OLDER_THAN_H: ${{ inputs.if_older_than || '0' }}
