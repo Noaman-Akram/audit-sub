@@ -97,7 +97,7 @@ while (Date.now() < end - 120000) {
   const r = await runFor(Math.min(10, a.left) * 60000, { cookie: a.cookie, target: a.target, judge, halt, log: l => lines.push(`${ts()} ${l}`) });
   await poolReport().catch(() => {});
   say(`burst: ${lines.length} lines${r.limit ? ', limit hit' : r.err ? ', errors' : r.halted ? ', moved' : ''}`);
-  await api('/api/report', { name: ACC, today: r.today, stop: r.stop, usd: r.usd, lines, err: r.err || null });
+  await api('/api/report', { name: ACC, today: r.today, total: r.total, stop: r.stop, usd: r.usd, lines, err: r.err || null });
   if (r.limit && POOL !== 'pc') { // tell the panel at once: it marks the engine capped and moves every account off it
     if (cli.startsWith('agy')) { const u = await agyUsage(); if (u) await api('/api/engine', { usage: u }); }
     await api('/api/engine', { id: cli, capped_until: r.limit.until || -1, error: `${r.limit.auth ? 'signed out: ' : ''}${r.limit.error || 'limit'}` });

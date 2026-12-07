@@ -90,7 +90,7 @@ export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, 
     if (res.status === 401 || res.status === 403) { out.stop = 'signed out: sign in again'; break; }
     if (!res.ok) { log(`portal hiccup ${res.status}, trying again next run`); break; } // never a permanent stop
     const j = await res.json(), it = j.item, got = Date.now();
-    out.today = j.progress?.today ?? out.today;
+    out.today = j.progress?.today ?? out.today; out.total = j.progress?.total ?? out.total; // the portal's own Today and Total
     if (out.today >= target) { out.stop = `target ${target} reached`; break; }
     if (!it) { // this stage is empty: move to the next one that still has pairs
       const next = Object.entries(j.progress?.stages || {}).find(([s, n]) => +s > stage && n > 0);
@@ -116,7 +116,7 @@ export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, 
     const v = await fetch(`${BASE}/api/audit/verdict`, { method: 'POST', headers: H, body: JSON.stringify({ item_id: it.item_id, verdict: VERDICT[d.key], ...(note ? { note } : {}), secs }) });
     const vj = await v.json().catch(() => ({}));
     if (!v.ok || vj.ok === false) { log(`verdict refused ${v.status} ${JSON.stringify(vj).slice(0, 120)}`); await sleep(15000); continue; }
-    out.done++; out.today = vj.progress?.today ?? (out.today ?? 0) + 1;
+    out.done++; out.today = vj.progress?.today ?? (out.today ?? 0) + 1; out.total = vj.progress?.total ?? (out.total == null ? undefined : out.total + 1);
     log(`${out.today} ${d.key} ${by} | ${it.amazon.title.slice(0, 55)}${note ? ` | ${note}` : ''}`);
   }
   return out;
