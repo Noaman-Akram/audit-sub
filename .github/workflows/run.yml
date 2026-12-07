@@ -1,23 +1,35 @@
 name: audit-sub
+# One job per account. Repo variable ACCOUNTS, e.g. [{"name":"SP1","cli":"claude"},{"name":"X","cli":"codex"},{"name":"Y","cli":"gemini"}]
 on:
   schedule: [{ cron: '0 */6 * * *' }]   # each job runs ~5h40m, so this keeps it going all day
   workflow_dispatch:
     inputs:
       minutes: { description: 'Minutes to run', default: '340' }
-concurrency: { group: audit-sub, cancel-in-progress: false }
 jobs:
   run:
+    strategy: { fail-fast: false, matrix: { acc: '${{ fromJSON(vars.ACCOUNTS) }}' } }
+    concurrency: { group: 'audit-${{ matrix.acc.name }}', cancel-in-progress: false }
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm i --no-audit --no-fund && npm i -g @anthropic-ai/claude-code
+      - run: npm i --no-audit --no-fund
+      - name: Install and sign in the CLI
+        env:
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+          GEMINI_OAUTH: ${{ secrets.GEMINI_OAUTH }}
+        run: |
+          case "${{ matrix.acc.cli }}" in
+            codex)  npm i -g @openai/codex && mkdir -p ~/.codex && printf '%s' "$CODEX_AUTH_JSON" > ~/.codex/auth.json ;;
+            gemini) npm i -g @google/gemini-cli && mkdir -p ~/.gemini && printf '%s' "$GEMINI_OAUTH" > ~/.gemini/oauth_creds.json && echo '{"selectedAuthType":"oauth-personal","security":{"auth":{"selectedType":"oauth-personal"}}}' > ~/.gemini/settings.json ;;
+            *)      npm i -g @anthropic-ai/claude-code ;;
+          esac
       - run: node sub/gh.mjs
         env:
-          ACCOUNT: ${{ vars.ACCOUNT }}
-          CLI: ${{ vars.CLI || 'claude' }}
+          ACCOUNT: ${{ matrix.acc.name }}
+          CLI: ${{ matrix.acc.cli }}
           RUN_MINUTES: ${{ inputs.minutes || '340' }}
           PANEL_URL: https://audit-cloud.noemakram.workers.dev
           PANEL_PASS: ${{ secrets.PANEL_PASS }}

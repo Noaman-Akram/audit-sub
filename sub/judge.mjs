@@ -27,7 +27,9 @@ export function makeJudge({ rules, cli = 'claude', model = 'sonnet' }) {
       `Reply with ONE final line exactly: KEY <1-5> | <note for 2, 3 or 5: 2-8 words, lowercase, no punctuation, like a quick human tag e.g. mango vs plain, 400g vs 1kg; else empty>`;
     try {
       const out = cli === 'codex'
-        ? await run('codex', ['exec', '--skip-git-repo-check', ...[a, b].filter(Boolean).flatMap(f => ['-i', f]), '-'], prompt)
+        ? await run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', ...[a, b].filter(Boolean).flatMap(f => ['-i', f]), '-'], prompt)
+        : cli === 'gemini' // Gemini CLI (Google sign-in, the same account as Antigravity): @path attaches a file
+        ? await run('gemini', ['-p', prompt.replace(a || '\0', '@' + a).replace(b || '\0', '@' + b)], '')
         : await run('claude', ['-p', '--model', model, '--allowedTools', 'Read', '--add-dir', dir], prompt);
       const m = [...out.matchAll(/KEY\s*([1-5])\s*\|?\s*([^\n]*)/g)].pop();
       return { key: m ? +m[1] : null, note: m && m[1] !== '1' ? human(m[2]) : '', usd: 0 };
