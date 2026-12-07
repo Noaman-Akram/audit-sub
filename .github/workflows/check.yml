@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       mode: { description: 'live; plant = live plus planted faults, not posted; mock = offline faults, not posted', type: choice, options: [live, plant, mock], default: live }
-      if_older_than: { description: 'Skip unless the last posted check is older than this many hours (workers send 12)', default: '0' }
+      if_older_than: { description: 'Skip unless the last posted check is older than this many hours (workers send 1; the panel already holds them to once per 07:00 or 17:00 slot)', default: '0' }
 permissions: { actions: write, contents: read }   # actions: write lets it restart run.yml when no worker is alive
 concurrency: { group: health-check, cancel-in-progress: false }   # one at a time; a queued duplicate then skips (if_older_than)
 jobs:
