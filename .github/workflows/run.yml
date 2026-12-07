@@ -18,6 +18,7 @@ jobs:
     if: needs.plan.outputs.list != '[]' && needs.plan.outputs.list != ''
     strategy: { fail-fast: false, matrix: { slot: '${{ fromJSON(needs.plan.outputs.list) }}' } }
     runs-on: ubuntu-latest
+    permissions: { contents: read, actions: write }   # actions: write lets a worker start a top-up run (see sub/gh.mjs)
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +41,7 @@ jobs:
         env:
           AGY_TOKEN: ${{ secrets.AGY_TOKEN }}
           WORKER: ${{ github.run_id }}-${{ matrix.slot }}
+          GH_DISPATCH_TOKEN: ${{ github.token }}
           RUN_MINUTES: ${{ inputs.minutes || '340' }}
           GEMINI_CLI_TRUST_WORKSPACE: 'true'
           PANEL_URL: https://audit-cloud.noemakram.workers.dev

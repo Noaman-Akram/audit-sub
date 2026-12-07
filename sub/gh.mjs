@@ -66,9 +66,14 @@ const judge = it => POOL === 'pc' ? pcJudge(it) : cli === 'codex' ? codexJudge(i
 // Main loop: claim, follow the panel, report each burst. Heartbeat every 2.5 min (the panel frees an account after 7 min of silence).
 const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
 let ACC = null, lastBeat = 0, idleSaid = 0;
-const accQ = () => `/api/acc?v=2&name=${q(ACC)}&worker=${q(WORKER)}&pool=${POOL}&end=${end}`;
+const accQ = () => `/api/acc?v=2&name=${q(ACC)}&worker=${q(WORKER)}&pool=${POOL}&end=${end}${process.env.GH_DISPATCH_TOKEN ? '&d=1' : ''}`;
+// GitHub's schedule is unreliable: when accounts wait with no worker, the panel asks one worker (at most every 10 min) to start a run
+const topUp = async a => { if (!a?.dispatch || !process.env.GH_DISPATCH_TOKEN) return;
+  const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/workflows/run.yml/dispatches`, { method: 'POST',
+    headers: { authorization: 'Bearer ' + process.env.GH_DISPATCH_TOKEN, accept: 'application/vnd.github+json' }, body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME || 'main' }) }).catch(() => null);
+  say(r?.status === 204 ? 'started a top-up run for waiting accounts' : `top-up run refused (${r?.status || 'network'})`); };
 const release = async why => { if (ACC) { await api('/api/release', { name: ACC, worker: WORKER }); say(`handed the account back (${why})`); } ACC = null; };
-const halt = async () => { if (Date.now() - lastBeat < 150000) return false; const a = await api(accQ()); if (!a) return false; lastBeat = Date.now(); return !a.own || a.cli !== (POOL === 'pc' ? 'pc' : cli) || !a.left; };
+const halt = async () => { if (Date.now() - lastBeat < 150000) return false; const a = await api(accQ()); if (!a) return false; lastBeat = Date.now(); await topUp(a); return !a.own || a.cli !== (POOL === 'pc' ? 'pc' : cli) || !a.left; };
 let stopping = false; for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, async () => { if (stopping) return; stopping = true; await release('stopping'); process.exit(0); });
 while (Date.now() < end - 120000) {
   if (!ACC) {
@@ -76,7 +81,7 @@ while (Date.now() < end - 120000) {
     if (!c?.name) { if (Date.now() - idleSaid > 30 * 60000) { say('standing by for an account'); idleSaid = Date.now(); } await sleep(60000); continue; }
     ACC = c.name; if (process.env.GITHUB_ACTIONS) process.stdout.write(`::add-mask::${ACC}\n`); say(POOL === 'pc' ? `running ${ACC}` : 'claimed an account');
   }
-  const a = await api(accQ()); if (!a) { await sleep(30000); continue; } lastBeat = Date.now();
+  const a = await api(accQ()); if (!a) { await sleep(30000); continue; } lastBeat = Date.now(); await topUp(a);
   if (!a.own) { say('account moved to another worker'); ACC = null; continue; }
   if (!a.cookie) { await release('no sign-in'); continue; }
   if (!a.left) { await release('resting'); continue; }
