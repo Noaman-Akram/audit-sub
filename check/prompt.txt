@@ -6,7 +6,7 @@ Real problems: an account that should be working but has no portal answer for a 
 
 Not problems: resting accounts; panel "today" a little below the portal's (reports lag up to 10 min); quick GitHub worker exits ("no free account"); low totals on new accounts; short portal hiccups the runner retries; "-" where a number is unknown.
 
-sev "high" = Nemo must act now. sev "low" = watch. Be brief and specific: name the account, the number, and the likely cause.
+sev "high" = Nemo must act now. sev "low" = watch. At most 8 issues, merge similar ones. Be brief and specific: name the account, the number, and the likely cause.
 
 Reply with JSON only, no prose, no code fence:
 {"ok": true|false, "summary": "one line, max 140 chars", "issues": [{"sev": "high"|"low", "account": "name, omit if system-wide", "text": "max 120 chars"}]}
