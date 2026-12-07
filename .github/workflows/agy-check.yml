@@ -1,0 +1,14 @@
+name: agy-check
+# Manual check that the Antigravity CLI signs in on Linux. Prints only yes/no and quota.
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Antigravity CLI
+        run: bash sub/agy-setup.sh
+      - name: Ask one question
+        env: { AGY_TOKEN: '${{ secrets.AGY_TOKEN }}' }
+        run: |
+          dbus-run-session -- bash -c 'bash sub/agy-login.sh && cd "$(mktemp -d)" && (agy -p "Reply with the single word PONG" --mode plan --model "${AGY_MODEL:-gemini-4-hydrogen-low}" --print-timeout 90s 2>/dev/null | grep -q PONG && echo "agy: signed in, answered" || echo "agy: no answer"); agy usage 2>/dev/null | cut -f1-3'
