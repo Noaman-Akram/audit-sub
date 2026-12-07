@@ -24,7 +24,7 @@ async function photo(url, file) {
   fs.writeFileSync(file, Buffer.from(await r.arrayBuffer())); return file;
 }
 export function makeJudge({ rules, cli = 'claude', model = 'sonnet', env = () => ({}) }) {
-  const agyModel = process.env.AGY_MODEL || (model !== 'sonnet' ? model : ''); // model ids carry the effort, e.g. gemini-4-neon-low
+  const agyModel = process.env.AGY_MODEL || (model !== 'sonnet' ? model : 'gemini-4-hydrogen-low'); // ids carry the effort; hydrogen-low won the 2026-12-07 bench (88%, 11 s a pair)
   return async it => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pair-'));
     const a = await photo(it.amazon.image_url, path.join(dir, 'amazon.jpg')), b = await photo(it.competitor.image_url, path.join(dir, 'competitor.jpg'));
@@ -36,7 +36,7 @@ export function makeJudge({ rules, cli = 'claude', model = 'sonnet', env = () =>
       const out = cli === 'codex'
         ? await run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-c', `model_reasoning_effort=${process.env.CODEX_EFFORT || 'low'}`, ...[a, b].filter(Boolean).flatMap(f => ['-i', f]), '-'], prompt, 150000, env())
         : cli === 'agy' // Antigravity CLI (Google AI Pro sign-in); plan mode = read-only
-        ? await run('agy', ['-p', prompt, '--add-dir', dir, '--mode', 'plan', '--print-timeout', '140s', ...(agyModel ? ['--model', agyModel] : ['--effort', process.env.AGY_EFFORT || 'low'])], '', 150000, env())
+        ? await run('agy', ['-p', prompt, '--add-dir', dir, '--mode', 'plan', '--print-timeout', '140s', '--model', agyModel], '', 150000, env())
         : cli === 'gemini' // Gemini CLI (Google sign-in, the same account as Antigravity): @path attaches a file
         ? await run('gemini', ['--skip-trust', '-p', prompt.replace(a || '\0', '@' + a).replace(b || '\0', '@' + b)], '')
         : await run('claude', ['-p', '--model', model, '--allowedTools', 'Read', '--add-dir', dir], prompt);

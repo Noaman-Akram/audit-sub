@@ -1,5 +1,5 @@
 name: audit-sub
-# Which accounts run here, and with which subscription (claude / codex / gemini), is chosen on the panel.
+# Which accounts run here, and with which subscription (claude / codex / gemini / agy), is chosen on the panel.
 on:
   schedule: [{ cron: '*/30 * * * *' }]   # picks up accounts switched on the panel; a running account is not started twice
   workflow_dispatch:
@@ -34,8 +34,11 @@ jobs:
           printf '%s' "$CODEX_AUTH_JSON" > ~/.codex/auth.json
           printf '%s' "$GEMINI_OAUTH" > ~/.gemini/oauth_creds.json
           echo '{"selectedAuthType":"oauth-personal","security":{"auth":{"selectedType":"oauth-personal"}}}' > ~/.gemini/settings.json
-      - run: node sub/gh.mjs
+      - name: Install Antigravity CLI
+        run: bash sub/agy-setup.sh
+      - run: dbus-run-session -- bash -c 'bash sub/agy-login.sh; node sub/gh.mjs'   # agy keeps its login in a keyring
         env:
+          AGY_TOKEN: ${{ secrets.AGY_TOKEN }}
           WORKER: ${{ github.run_id }}-${{ matrix.slot }}
           RUN_MINUTES: ${{ inputs.minutes || '340' }}
           GEMINI_CLI_TRUST_WORKSPACE: 'true'
