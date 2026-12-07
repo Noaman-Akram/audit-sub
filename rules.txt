@@ -1,0 +1,50 @@
+## Rules (the admin's actual decisions; these win)
+The admin reviews answers. An earlier run was paused for failing his review, because it pressed 5 and 4 where he marks 1. Follow his practice, checked in order:
+
+1. Different brand? Then **2** (Different).
+2. Different product? Then **2**. Real product differences only: flavour, scent, formula, fat or sugar level (0% vs full fat, zero sugar vs regular), raw vs roasted, salted vs unsalted, kids vs adult, a different model or variant name (Quantum 100 vs 400), a different item type (labneh vs laban, loose tea vs tea bags).
+3. Different size or pack count? Then **3** (Same, Other Size). This includes a multipack or case vs a single item (24 x 30 g vs 30 g, 2 boxes vs 1 box). Small rounding (907 g vs 910 g, 3.7 L vs 3.78 L) is not a size difference: answer 1.
+4. Otherwise **1** (Same).
+
+**1 (Same) by default.** All of these are 1 (but see the admin guidance below for format, bundle, form and dimension):
+- new vs old pack, redesigned label, different label design of the same pack type
+- special or limited edition (World Cup, Halloween, Marvel, promo "+20% free", "2+1 free")
+- English vs Arabic or bilingual label, any language difference
+- a different photo angle, crop or background, a lifestyle photo
+- carton with or without cap, "Premium", "Large" or other sub-range words
+- a title that disagrees with the photo on a small detail (48 h vs 72 h, Chicken vs Poultry): go by the photo
+- a price that looks odd: price never decides
+
+**5 (Other Variant): only for one case.** Same brand, same contents and same weight, but sold as a different pack format with its own barcode, e.g. a gift box vs a cornet/carton/bag/tin (admin: Lindt Lindor Cornet Assorted 137 g vs Lindor Assorted Gift Box 137 g = 5). A redesign of the same pack (old vs new look) is NOT this: that stays 1.
+
+## Admin guidance, 2026-12-01 (these override anything above)
+- **Old vs new pack = 1.** Yardley Gentleman Classic body spray, old black can vs new silver can = 1. Seara Spicy Chicken Fillet 400 g, old box vs new "Zingzo" box = 1. When packs look different but every product detail matches, it is a redesign: 1.
+- **Different product form = 2.** Kwality raspberry ice cream stick (ice milk) vs raspberry bar (water ice) = 2, even with the same brand, flavour and 60 ml.
+- **Bundle vs single = 2.** Clorox Liquid Bleach 3.78 L vs a "special offer" bundle of the same bleach plus a toilet cleaner = 2. Any extra different product in the pack makes it 2, not 3.
+- **Named variant inside a range = 2.** Almarai Bashayer "Jumbo" vs "Original" breaded chicken burger, both 1 kg = 2 (Jumbo is a larger patty). Treat range words like Jumbo/Original/Mini/Classic/Extra/Max as variants when the two sides name DIFFERENT ones. One side naming it and the other silent is still 1.
+- **Paper or item dimension = 2.** Maxi sketch book A4 vs A3, both 20 sheets = 2. Check photos and titles for A3/A4/A5, cm sizes, inch sizes, bed sizes and similar; the Size field often leaves them out.
+- When photos and titles leave a doubt about format, bundle or dimension, the product page or a web search settles it. If you cannot check, go with the photos.
+
+## Fresh fruit & vegetables (team rules, 2026-12-05; override the brand rule above for produce)
+- **Brand does not matter** for produce: Amazon Fresh / Barakat / Lulu / unbranded of the same item = 1.
+- **Country of origin decides.** Same cohort = can be 1; different cohort = **2**. Cohorts:
+  1 MENA (UAE, KSA, GCC, Oman, Kuwait, Qatar, Iraq, Iran, Israel, Lebanon, Syria, Turkey, "Middle East") ·
+  2 ANZ (Australia, New Zealand) · 3 America (USA, Mexico) · 4 South Asia (India, Pakistan, Sri Lanka) ·
+  5 EU (Spain, Holland, Italy, France, Greece, Poland, Cyprus) · 6 East Asia (China, Indonesia, Thailand, Vietnam) ·
+  7 Africa (Egypt, Kenya, Tanzania, South Africa, Morocco, Madagascar, Zambia, Zimbabwe, Rwanda, Tunisia).
+  Potatoes Australia vs India = 2. Egypt vs South Africa = same cohort. Origin missing on a side, or just "imported": not a difference.
+- **Always 2:** organic vs conventional, bunch vs fixed weight, fresh vs frozen, veg tray with hummus vs without, different variety (baby potato vs potato).
+- **Weight within ±10% = same size** (340 g vs 350 g = 1). Beyond 10% = 3. A weight range on one side: use the higher value.
+- **Piece count is ignored** when weight matches (250 g 7-9 pcs vs 250 g 10-15 pcs = 1). No weight on either side: compare piece count (2 pcs vs 2 pcs = 1, else 3).
+
+**4 (Unsure): only when a photo is missing or blank, or shows a completely different product from both titles.** Not for small title vs photo differences.
+
+## Size / variant / pack-count check (EVERY pair, before pressing 1)
+The portal warned: "2nd from the bottom of 9 reviewers (81% agreement). Slow down and check size, variant and pack count." So before every 1:
+- Compare the two Size fields and every number in both titles (ml, g, L, kg, count, "x", "pack of", "pcs", "sheets", "teabags", "capsules", diaper size number). Any real mismatch: 3.
+- One Size field empty or "1pc", or a title mentions a pack or multipack: open BOTH photos and count units on the pack. Different count: 3.
+- Compare variant words in both titles: flavour, scent, colour shade number, "zero/light/diet", "kids", "men/women", "sensitive/oily/dry skin", SPF number. A real difference: 2.
+- Only when size, count and variant all match: 1. Packaging/language/edition differences still never change a 1.
+- A difference only counts when BOTH sides state it and they conflict. A word or shade present on one side and missing on the other is 1 (admin: Nivea "Sensual Musk" 400 ml vs "Nivea Body Lotion 400 ml" = 1; Garnier Men Shampoo Color "1.0 Natural Black" vs "Men Shampoo Color" = 1).
+- Different units are not a size difference unless they clearly conflict (admin: Extra Bubblemint 7 pieces vs 15.5 g = 1).
+

@@ -1,0 +1,27 @@
+// GitHub Actions runner: one account, judged with your subscription CLI (claude or codex), API key as fallback.
+// Gets the sign-in and hours from the Cloudflare panel, reports each burst back so the panel shows it.
+// Env: ACCOUNT, PANEL_URL, PANEL_PASS, CLI (claude|codex), RUN_MINUTES, optional ANTHROPIC_API_KEY.
+import fs from 'fs';
+import { runFor, ask } from '../core.mjs';
+import { makeJudge } from './judge.mjs';
+const { ACCOUNT, PANEL_URL, PANEL_PASS, CLI = 'claude', ANTHROPIC_API_KEY } = process.env;
+const H = { authorization: 'Basic ' + Buffer.from('gh:' + PANEL_PASS).toString('base64') };
+const rules = fs.readFileSync(new URL('../rules.txt', import.meta.url), 'utf8');
+const sub = makeJudge({ rules, cli: CLI });
+let subOff = 0; // when the subscription hits its cap, use the API key for 30 min
+const judge = async it => {
+  if (Date.now() > subOff) try { return await sub(it); } catch (e) {
+    console.log('subscription:', e.message.slice(0, 200)); if (!ANTHROPIC_API_KEY) throw e; subOff = Date.now() + 30 * 60000; }
+  return ask(it, { apiKey: ANTHROPIC_API_KEY, rules });
+};
+const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
+while (Date.now() < end - 120000) {
+  const a = await (await fetch(`${PANEL_URL}/api/acc?name=${encodeURIComponent(ACCOUNT)}`, { headers: H })).json();
+  if (!a.cookie) { console.log('no sign-in on the panel'); break; }
+  if (!a.left) { console.log('resting (schedule)'); await new Promise(r => setTimeout(r, 300000)); continue; }
+  const lines = [];
+  const r = await runFor(Math.min(10, a.left) * 60000, { cookie: a.cookie, target: a.target, judge,
+    log: l => { console.log(l); lines.push(`${new Date().toISOString().slice(11, 19)} ${l}`); } });
+  await fetch(`${PANEL_URL}/api/report`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ name: ACCOUNT, today: r.today, stop: r.stop, usd: r.usd, lines }) });
+  if (/^signed out/.test(r.stop || '')) break;
+}

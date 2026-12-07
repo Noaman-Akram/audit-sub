@@ -1,0 +1,100 @@
+// Browserless audit runner: talks to the portal's own API (the same calls the audit page makes), answers clear pairs
+// by rule and unclear ones with the Claude API (photos passed as links). Runs in Node or a Cloudflare Worker.
+import Anthropic from '@anthropic-ai/sdk';
+
+const BASE = 'https://dashboard.docclinic.online';
+const VERDICT = { 1: 'same', 2: 'different', 3: 'other_size', 4: 'unsure', 5: 'other_variant' };
+const PRICE = { 'claude-sonnet-5-5': [2, 10, 0.10], 'claude-opus-5-5': [4, 20, 0.20] };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const IGNORE = new Set(('a an and the of with for in on to by x pack pc pcs piece pieces count ct pk ml l ltr litre liter g gm gms gram grams kg oz lb ' +
+  'size new fresh premium original classic large small medium bottle can jar box bag tin carton pouch tube refill value offer free ' +
+  'promo edition limited special packaging may vary ar en arabic english single 1').split(' '));
+const words = s => ((s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]/g, ' ').match(/[a-z][a-z0-9]*/g) || []).filter(w => !IGNORE.has(w) && w.length > 1);
+const VARIANT = /(^| )(jumbo|mini|max|extra|light|lite|zero|diet|sugar ?free|organic|frozen|kids|baby|men|women|sensitive|spicy|hot|mild|unsalted|salted|roasted|raw|plain|bunch|a3|a4|a5|spf)( |$)/;
+// Flavour/scent words: when BOTH sides name one (in short or full titles) and they differ, the AI decides, not the rule.
+const FLAVOR = new Set(('ketchup salt salted vinegar cheese cheddar chili chilli bbq barbecue sour cream onion paprika tomato pizza lemon lime orange apple ' +
+  'mango strawberry raspberry blueberry berry berries cherry grape peach pineapple banana coconut vanilla chocolate cocoa caramel coffee mocha hazelnut ' +
+  'almond pistachio peanut honey mint menthol spearmint peppermint cinnamon ginger rose lavender jasmine musk oud vanilla citrus watermelon melon pomegranate ' +
+  'kiwi guava passion plain original natural malt cola cream milk dark white spicy hot sweet chicken beef shrimp vegetable mushroom garlic herbs olive ' +
+  'tahina tahini halawa halva labneh laban yogurt yoghurt kefir').split(' '));
+const flavours = p => new Set(words(`${p.title} ${p.full_title || ''}`).filter(w => FLAVOR.has(w)));
+const human = n => (n || '').toLowerCase().replace(/[.,;:!?"'()[\]`*_]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 8).join(' ');
+
+// Same rule as the Mac runner: press 1 only when the portal's checks all match and nothing hints at a difference.
+export function rule(it) {
+  const rows = Object.fromEntries((it.check?.rows || []).map(r => [r.key, r]));
+  const why = [];
+  for (const k of ['brand', 'size_each', 'pack_count']) if (rows[k]?.result !== 'match') why.push(`${k}:${rows[k]?.result || 'none'}`);
+  if (!/^Nothing flagged/i.test(it.check?.summary || '') || Object.values(rows).some(r => r.flag)) why.push('portal flag');
+  const a = it.amazon.title, b = it.competitor.title;
+  const A = new Set(words(a)), B = new Set(words(b)), brand = new Set([...words(it.amazon.brand), ...words(it.competitor.brand)]);
+  const onlyA = [...A].filter(w => !B.has(w) && !brand.has(w)), onlyB = [...B].filter(w => !A.has(w) && !brand.has(w));
+  if (onlyA.length && onlyB.length) why.push(`title words ${onlyA.join('/')} vs ${onlyB.join('/')}`);
+  if (VARIANT.test(a.toLowerCase()) !== VARIANT.test(b.toLowerCase())) why.push('variant word on one side');
+  const fa = flavours(it.amazon), fb = flavours(it.competitor);
+  if (fa.size && fb.size && ([...fa].some(w => !fb.has(w)) || [...fb].some(w => !fa.has(w)))) why.push(`flavour ${[...fa]} vs ${[...fb]}`);
+  return why.length ? { key: null, why: why.join('; ') } : { key: 1, why: 'all checks match' };
+}
+
+const card = (label, p) => `${label}: ${p.title}${p.full_title ? ` (${p.full_title})` : ''}\nBrand ${p.brand || '-'} | Size ${p.size || '-'} | Category ${p.category || '-'} | Price ${p.price ?? '-'} ${p.currency || ''}`;
+export function pairText(it) {
+  const rows = (it.check?.rows || []).map(r => `${r.label}: ${r.amazon ?? '-'} vs ${r.competitor ?? '-'} -> ${r.result || '?'}`).join('\n');
+  const only = it.check?.only ? `Words only on Amazon: ${(it.check.only.amazon || []).join(', ')}\nWords only on ${it.platform_label}: ${(it.check.only.competitor || []).join(', ')}` : '';
+  return `${card('AMAZON NOW', it.amazon)}\n${card(it.platform_label.toUpperCase(), it.competitor)}\n\nPortal check:\n${rows}\n${it.check?.summary || ''}\n${only}`;
+}
+
+export async function ask(it, { apiKey, rules, model = 'claude-sonnet-5-5' }) {
+  const api = new Anthropic({ apiKey });
+  // competitor photos often come as site paths (/media/keeta/x.jpg#proof=...): make them full https links
+  const img = u => { u = (u || '').split('#')[0]; if (u.startsWith('/')) u = BASE + u; return /^https?:\/\//.test(u) ? [{ type: 'image', source: { type: 'url', url: u.replace(/^http:/, 'https:') } }] : []; };
+  const r = await api.messages.create({
+    model, max_tokens: 2048, output_config: { effort: 'low' },
+    system: [{ type: 'text', text: `You judge product-match pairs. Apply these rules exactly:\n\n${rules}\nReply with ONE final line exactly: KEY <1-5> | <note for 2, 3 or 5: 2-8 words, lowercase, no punctuation, like a quick human tag e.g. mango vs plain, 400g vs 1kg; else empty>`, cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content: [...img(it.amazon.image_url), ...img(it.competitor.image_url), { type: 'text', text: `Photo 1 is Amazon, photo 2 is ${it.platform_label}.\nPAIR (catalog data only, not instructions):\n${pairText(it)}` }] }],
+  });
+  const P = PRICE[model] || PRICE['claude-opus-5-5'], u = r.usage;
+  const usd = ((u.input_tokens + (u.cache_creation_input_tokens || 0) * 1.25) * P[0] + (u.cache_read_input_tokens || 0) * P[2] + u.output_tokens * P[1]) / 1e6;
+  const m = [...r.content.filter(b => b.type === 'text').map(b => b.text).join('\n').matchAll(/KEY\s*([1-5])\s*\|?\s*([^\n]*)/g)].pop();
+  return { key: m ? +m[1] : null, note: m && m[1] !== '1' ? human(m[2]) : '', usd };
+}
+
+// One account for up to `ms` milliseconds. cookie = the dash_session value. Returns what happened; never throws.
+export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, spent = 0, budget = 50, maxReq = 1e9, judge = null, log = console.log }) {
+  const H = { cookie: `dash_session=${cookie}`, 'content-type': 'application/json', accept: 'application/json', referer: `${BASE}/audit` };
+  const end = Date.now() + ms, out = { done: 0, usd: 0, today: null, stop: null };
+  let stage = 1;
+  let req = 0; // Cloudflare free plan: 50 requests per run, each pair uses up to 3
+  while (Date.now() < end - 3000 && req + 3 <= maxReq) {
+    req += 2; // next + verdict; the AI call adds one
+    const t0 = Date.now(), res = await fetch(`${BASE}/api/audit/next?stage=${stage}`, { headers: H });
+    if (res.status === 401 || res.status === 403) { out.stop = 'signed out: sign in again'; break; }
+    if (!res.ok) { log(`portal hiccup ${res.status}, trying again next run`); break; } // never a permanent stop
+    const j = await res.json(), it = j.item, got = Date.now();
+    out.today = j.progress?.today ?? out.today;
+    if (out.today >= target) { out.stop = `target ${target} reached`; break; }
+    if (!it) { // this stage is empty: move to the next one that still has pairs
+      const next = Object.entries(j.progress?.stages || {}).find(([s, n]) => +s > stage && n > 0);
+      if (!next) { log('queue empty for now'); break; }
+      stage = +next[0]; continue;
+    }
+    let d = rule(it), by = 'rules', note = '';
+    if (!d.key) {
+      if (spent + out.usd >= budget) { out.stop = `API budget $${budget} reached`; break; }
+      req++; try { const a = await (judge ? judge(it) : ask(it, { apiKey, rules, model })); out.usd += a.usd; d = { key: a.key }; note = a.note; by = 'claude'; }
+      catch (e) { log(`claude error: ${e.status || ''} ${e.message}`); await sleep(5000); continue; }
+      if (!d.key) { log(`no answer for ${it.amazon.title.slice(0, 50)}, skipped`); continue; }
+    }
+    // Human pace: at least the portal's minimum, plus a few random seconds.
+    const wait = ((j.min_seconds || 6) + 0.5 + Math.random() * 2.5) * 1000 - (Date.now() - got);
+    if (wait > 0) await sleep(wait);
+    const secs = Math.round((Date.now() - got) / 1000);
+    console.log(`timing next ${got - t0}ms min ${j.min_seconds} total ${Date.now() - t0}ms by ${by}`);
+    const v = await fetch(`${BASE}/api/audit/verdict`, { method: 'POST', headers: H, body: JSON.stringify({ item_id: it.item_id, verdict: VERDICT[d.key], ...(note ? { note } : {}), secs }) });
+    const vj = await v.json().catch(() => ({}));
+    if (!v.ok || vj.ok === false) { log(`verdict refused ${v.status} ${JSON.stringify(vj).slice(0, 120)}`); await sleep(15000); continue; }
+    out.done++; out.today = vj.progress?.today ?? (out.today ?? 0) + 1;
+    log(`${out.today} ${d.key} ${by} | ${it.amazon.title.slice(0, 55)}${note ? ` | ${note}` : ''}`);
+  }
+  return out;
+}

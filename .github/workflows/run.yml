@@ -1,0 +1,25 @@
+name: audit-sub
+on:
+  schedule: [{ cron: '0 */6 * * *' }]   # each job runs ~5h40m, so this keeps it going all day
+  workflow_dispatch:
+    inputs:
+      minutes: { description: 'Minutes to run', default: '340' }
+concurrency: { group: audit-sub, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-audit --no-fund && npm i -g @anthropic-ai/claude-code
+      - run: node sub/gh.mjs
+        env:
+          ACCOUNT: ${{ vars.ACCOUNT }}
+          CLI: ${{ vars.CLI || 'claude' }}
+          RUN_MINUTES: ${{ inputs.minutes || '340' }}
+          PANEL_URL: https://audit-cloud.noemakram.workers.dev
+          PANEL_PASS: ${{ secrets.PANEL_PASS }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
