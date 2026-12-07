@@ -5,13 +5,14 @@ on:
   workflow_dispatch:
     inputs:
       minutes: { description: 'Minutes to run', default: '340' }
+      min_workers: { description: 'Start at least this many workers (0 = only what the panel asks for)', default: '0' }
 jobs:
   plan:
     runs-on: ubuntu-latest
     outputs: { list: '${{ steps.p.outputs.list }}' }
     steps:
       - id: p
-        run: echo "list=$(curl -s -u "gh:${{ secrets.PANEL_PASS }}" https://audit-cloud.noemakram.workers.dev/api/slots)" >> "$GITHUB_OUTPUT"
+        run: echo "list=$(curl -s -u "gh:${{ secrets.PANEL_PASS }}" "https://audit-cloud.noemakram.workers.dev/api/slots?min=${{ inputs.min_workers || 0 }}")" >> "$GITHUB_OUTPUT"
   run:
     name: worker ${{ matrix.slot }}
     needs: plan
