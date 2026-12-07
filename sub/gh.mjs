@@ -12,7 +12,29 @@ const { ACCOUNT, PANEL_URL, PANEL_PASS, CLI = 'claude', ANTHROPIC_API_KEY } = pr
 const H = { authorization: 'Basic ' + Buffer.from('gh:' + PANEL_PASS).toString('base64') };
 const rules = fs.readFileSync(new URL('../rules.txt', import.meta.url), 'utf8');
 const subs = {}; let cli = CLI; // the panel can switch the tool any time
-const sub = it => (subs[cli] ||= makeJudge({ rules, cli }))(it);
+// Codex pool: lease an account from the panel, rotate when it hits its limit, save refreshed logins back.
+import os from 'os'; import path from 'path';
+let lease = null;
+async function leaseNext(skip = '') {
+  const r = await (await fetch(`${PANEL_URL}/api/pool/lease?skip=${encodeURIComponent(skip)}`, { headers: H })).json();
+  if (!r.id) { lease = null; return; }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cx-')); fs.writeFileSync(path.join(dir, 'auth.json'), r.auth);
+  lease = { id: r.id, dir, auth: r.auth, answers: 0 }; say(`codex pool: switched account (${skip ? 'previous capped' : 'start'})`);
+}
+const poolReport = async (extra = {}) => { if (!lease) return; const auth = fs.readFileSync(path.join(lease.dir, 'auth.json'), 'utf8');
+  await fetch(`${PANEL_URL}/api/pool/report`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ id: lease.id, auth: auth !== lease.auth ? auth : undefined, answers: lease.answers, ...extra }) });
+  lease.auth = auth; lease.answers = 0; };
+const capped = e => /usage limit|rate.?limit|429|quota|exceeded|too many requests/i.test(e.message || '');
+const sub = async it => {
+  if (cli !== 'codex') return (subs[cli] ||= makeJudge({ rules, cli }))(it);
+  subs.codex ||= makeJudge({ rules, cli: 'codex', env: () => lease ? { CODEX_HOME: lease.dir } : {} });
+  if (!lease) await leaseNext();
+  for (let tries = 0; ; tries++) try { const d = await subs.codex(it); if (lease) lease.answers++; return d; } catch (e) {
+    if (!capped(e) || !lease || tries > 5) throw e;
+    const m = (e.message.match(/(\d+)\s*(hour|hr|minute|min)/i) || []), minutes = m[1] ? +m[1] * (/h/i.test(m[2]) ? 60 : 1) : 60;
+    const old = lease.id; await poolReport({ capped: true, minutes }); await leaseNext(old); if (!lease) throw e;
+  }
+};
 let subOff = 0; // when the subscription hits its cap, use the API key for 30 min
 const judge = async it => {
   if (Date.now() > subOff) try { return await sub(it); } catch (e) {
@@ -29,6 +51,7 @@ while (Date.now() < end - 120000) {
   const lines = [];
   const r = await runFor(Math.min(10, a.left) * 60000, { cookie: a.cookie, target: a.target, judge,
     log: l => { lines.push(`${new Date().toISOString().slice(11, 19)} ${l}`); } });
+  await poolReport().catch(() => {});
   say(`burst done: ${lines.length} lines${r.stop ? ', stopped' : ''}`);
   await fetch(`${PANEL_URL}/api/report`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ name: ACCOUNT, today: r.today, stop: r.stop, usd: r.usd, lines }) });
   if (/^signed out/.test(r.stop || '')) break;

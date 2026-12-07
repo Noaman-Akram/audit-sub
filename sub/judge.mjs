@@ -5,8 +5,8 @@ import fs from 'fs'; import os from 'os'; import path from 'path';
 import { pairText } from '../core.mjs';
 const BASE = 'https://dashboard.docclinic.online';
 const human = n => (n || '').toLowerCase().replace(/[.,;:!?"'()[\]`*_]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 8).join(' ');
-const run = (cmd, args, input, ms = 150000) => new Promise((res, rej) => {
-  const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'] }); let out = '', err = '';
+const run = (cmd, args, input, ms = 150000, env = {}) => new Promise((res, rej) => {
+  const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } }); let out = '', err = '';
   const t = setTimeout(() => { p.kill('SIGKILL'); rej(new Error('cli timeout')); }, ms);
   p.stdout.on('data', d => out += d); p.stderr.on('data', d => err += d);
   p.on('close', c => { clearTimeout(t); c === 0 ? res(out) : rej(new Error(`${cmd} exit ${c}: ${(err || out).slice(-300)}`)); });
@@ -17,7 +17,7 @@ async function photo(url, file) {
   const r = await fetch(url.replace(/^http:/, 'https:')); if (!r.ok) return null;
   fs.writeFileSync(file, Buffer.from(await r.arrayBuffer())); return file;
 }
-export function makeJudge({ rules, cli = 'claude', model = 'sonnet' }) {
+export function makeJudge({ rules, cli = 'claude', model = 'sonnet', env = () => ({}) }) {
   return async it => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pair-'));
     const a = await photo(it.amazon.image_url, path.join(dir, 'amazon.jpg')), b = await photo(it.competitor.image_url, path.join(dir, 'competitor.jpg'));
@@ -27,7 +27,7 @@ export function makeJudge({ rules, cli = 'claude', model = 'sonnet' }) {
       `Reply with ONE final line exactly: KEY <1-5> | <note for 2, 3 or 5: 2-8 words, lowercase, no punctuation, like a quick human tag e.g. mango vs plain, 400g vs 1kg; else empty>`;
     try {
       const out = cli === 'codex'
-        ? await run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', ...[a, b].filter(Boolean).flatMap(f => ['-i', f]), '-'], prompt)
+        ? await run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', ...[a, b].filter(Boolean).flatMap(f => ['-i', f]), '-'], prompt, 150000, env())
         : cli === 'gemini' // Gemini CLI (Google sign-in, the same account as Antigravity): @path attaches a file
         ? await run('gemini', ['-p', prompt.replace(a || '\0', '@' + a).replace(b || '\0', '@' + b)], '')
         : await run('claude', ['-p', '--model', model, '--allowedTools', 'Read', '--add-dir', dir], prompt);
