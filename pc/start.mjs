@@ -17,7 +17,7 @@ const has = c => spawnSync(process.platform === 'win32' ? 'where' : 'which', [c]
 const home = os.homedir(), extra = path.join(home, '.audit-codex'), host = (process.env.PC_NAME || os.hostname()).replace(/[^\w.-]/g, '_');
 const homes = [path.join(home, '.codex'), ...(fs.existsSync(extra) ? fs.readdirSync(extra).map(d => path.join(extra, d)) : [])]
   .filter(d => fs.existsSync(path.join(d, 'auth.json')));
-const clis = cfg.CLIS.split(',').filter(c => has(c) && (c !== 'codex' || homes.length));
+const clis = cfg.CLIS.split(',').filter(c => has(c));
 const STATE = path.join(home, '.audit-pc-state.json'), PANEL_URL = process.env.PANEL_URL || 'https://audit-cloud.noemakram.workers.dev';
 const H = { authorization: 'Basic ' + Buffer.from('pc:' + cfg.PANEL_PASS).toString('base64'), 'content-type': 'application/json' };
 const git = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' }), ver = (git('rev-parse', '--short', 'HEAD').stdout || '').trim();
@@ -32,7 +32,7 @@ const st = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } ca
 const tools = () => { const s = st(); return [...(clis.includes('codex') ? homes.map((h, i) => ({ name: i ? `codex ${i + 1}` : 'codex app', capped_until: s.codex?.[h] || 0 })) : []),
   ...clis.filter(c => c !== 'codex').map(c => ({ name: c, capped_until: s[c] || 0 }))]; };
 const beat = (bye = false) => { const t = tools(); return fetch(`${PANEL_URL}/api/pc`, { method: 'POST', headers: H, signal: AbortSignal.timeout(15000),
-  body: JSON.stringify({ host, slots: +cfg.SLOTS, ready: t.filter(x => !(x.capped_until > Date.now())).length, tools: t, ver, bye }) }).then(r => r.json()).catch(() => null); };
+  body: JSON.stringify({ host, slots: +cfg.SLOTS, ready: t.filter(x => !(x.capped_until > Date.now())).length, has_codex: clis.includes('codex'), tools: t, ver, bye }) }).then(r => r.json()).catch(() => null); };
 
 const kids = new Set();
 function worker(i) {
@@ -50,7 +50,8 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => quit(0)
 
 let last = 0;
 setInterval(async () => { const r = await beat(); if (r && Date.now() - last > 30 * 60000) { last = Date.now(); if (r.use === false) console.log('"Use my PC" is off on the panel: no accounts come here.'); } }, 60000);
-await beat();
+const firstBeat = await beat();
+if (firstBeat?.pool_ready) console.log(`Codex cloud pool logins available: ${firstBeat.pool_ready} (borrowed exclusively when needed)`);
 // Self-update every 30 min: new code on GitHub -> restart (START.bat starts this again).
 setInterval(() => { const before = (git('rev-parse', 'HEAD').stdout || '').trim(); git('pull', '-q', '--ff-only');
   if ((git('rev-parse', 'HEAD').stdout || '').trim() !== before) { console.log('Updated from GitHub, restarting...'); spawnSync('npm', ['install', '--omit=dev', '--silent'], { cwd: root, shell: true }); quit(0); } }, 30 * 60000);

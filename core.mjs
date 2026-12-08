@@ -102,7 +102,7 @@ export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, 
     let d = rule(it), by = 'rules', note = '';
     if (!d.key) {
       if (spent + out.usd >= budget) { out.stop = `API budget $${budget} reached`; break; }
-      req += judge?.reqs || 1; try { const a = await (judge ? judge(it) : ask(it, { apiKey, rules, model })); out.usd += a.usd; d = { key: a.key }; note = a.note; by = a.by || (judge ? 'ai' : 'api'); fails = 0; }
+      req += judge?.reqs || 1; try { const a = await (judge ? judge(it) : ask(it, { apiKey, rules, model })); out.usd += a.usd; d = { key: a.key }; note = a.note; by = a.by || (judge ? 'ai' : 'api'); fails = 0; if (a.sameImg?.length) log(`same-image guard: dropped duplicate ${a.sameImg.join('+')} photo`); }
       catch (e) { const who = e.by || (judge ? 'ai' : 'api');
         if (e.limit) { out.limit = { ...e.limit, by: who, error: String(e.message || e).slice(0, 300) }; log(`${who} limit reached${e.limit.until ? `, resets ${new Date(e.limit.until).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}`); break; }
         log(`${who} error: ${e.status || ''} ${String(e.message || e).slice(0, 200)}`);

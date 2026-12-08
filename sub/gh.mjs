@@ -19,20 +19,36 @@ const sleep = ms => new Promise(r => setTimeout(r, ms)), q = encodeURIComponent,
 const GH = ['agy', 'agyc', 'claude', 'codex'], subs = {};
 let cli = null;
 
-// GitHub, Codex: logins leased from the panel's Codex pool (rotate on limits, save refreshed logins back); none = the job's own login.
+// Codex pool: exclusive leases from the panel (rotate on limits, save refreshed logins back, release on stop).
 let lease = null;
 async function leaseNext(skip = '') {
-  const r = await api(`/api/pool/lease?skip=${q(skip)}`);
+  if (lease?.dir) { fs.rmSync(lease.dir, { recursive: true, force: true }); }
+  const r = await api(`/api/pool/lease?skip=${q(skip)}&worker=${q(WORKER)}`);
   if (!r?.id) { lease = null; return; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cx-')); fs.writeFileSync(path.join(dir, 'auth.json'), r.auth);
-  lease = { id: r.id, dir, auth: r.auth, answers: 0 }; say(`codex pool: switched account (${skip ? 'previous capped' : 'start'})`);
+  lease = { id: r.id, dir, auth: r.auth, answers: 0 }; say(`codex pool: leased account (${skip ? 'previous capped' : 'start'})`);
 }
 const poolReport = async (extra = {}) => { if (!lease) return; const auth = fs.readFileSync(path.join(lease.dir, 'auth.json'), 'utf8');
-  await api('/api/pool/report', { id: lease.id, auth: auth !== lease.auth ? auth : undefined, answers: lease.answers, ...extra }); lease.auth = auth; lease.answers = 0; };
-async function codexJudge(it) {
+  await api('/api/pool/report', { id: lease.id, worker: WORKER, auth: auth !== lease.auth ? auth : undefined, answers: lease.answers, ...extra }); lease.auth = auth; lease.answers = 0; };
+const poolRelease = async () => { if (!lease) return; await poolReport({ release: true }).catch(() => {}); fs.rmSync(lease.dir, { recursive: true, force: true }); lease = null; };
+// Cheap review loop: spot-check 1 in every CODEX_REVIEW_EVERY (default 10) Codex answers with agy (hydrogen-low) and log disagreements.
+const REVIEW_EVERY = +(process.env.CODEX_REVIEW_EVERY ?? 10);
+let codexSeen = 0;
+async function reviewCodex(it, d) {
+  if (!(REVIEW_EVERY > 0) || !d?.key || (++codexSeen % REVIEW_EVERY !== 0)) return;
+  if (POOL === 'pc' && !CLIS.includes('agy')) return;
+  try {
+    const r = await (subs._rev ||= makeJudge({ rules, cli: 'agy' }))(it);
+    if (!r?.key) return;
+    await api('/api/review', { pair_id: it.item_id, amazon: it.amazon.title, competitor: it.competitor.title, codex_key: d.key, codex_note: d.note, check_key: r.key, check_note: r.note, agree: d.key === r.key, pool: POOL || 'gh', checker: 'agy' });
+    if (d.key !== r.key) say(`codex review mismatch: codex=${d.key} vs agy=${r.key}`);
+  } catch {}
+}
+async function codexJudge(it, { poolOnly = false } = {}) {
   subs.codex ||= makeJudge({ rules, cli: 'codex', env: () => lease ? { CODEX_HOME: lease.dir } : {} });
   if (!lease) await leaseNext();
-  for (let tries = 0; ; tries++) try { const d = await subs.codex(it); if (lease) lease.answers++; return d; } catch (e) {
+  if (poolOnly && !lease) throw Object.assign(new Error('no free codex pool login'), { limit: { until: Date.now() + 10 * 60000 }, by: 'codex' });
+  for (let tries = 0; ; tries++) try { const d = await subs.codex(it); if (lease) lease.answers++; await reviewCodex(it, d); return d; } catch (e) {
     if (!e.limit || !lease || tries > 5) throw e; // no pool (or all capped): the limit goes to the panel, which moves the account
     const old = lease.id; await poolReport({ capped: true, minutes: e.limit.until ? Math.ceil((e.limit.until - Date.now()) / 60000) : 60 }); await leaseNext(old); if (!lease) throw e;
   }
@@ -52,9 +68,14 @@ async function untilOf(e, tool) { // a limit without a reset time: Antigravity t
 async function pcJudge(it) {
   for (const tool of CLIS) {
     const s = st(), now = Date.now();
-    if (tool === 'codex') { for (const h of HOMES) { if ((s.codex?.[h] || 0) > now) continue;
-      try { return await (subs['cx:' + h] ||= makeJudge({ rules, cli: 'codex', env: () => ({ CODEX_HOME: h }) }))(it); }
-      catch (e) { if (!e.limit) throw e; const t = await untilOf(e, 'codex'); stSet(x => (x.codex ||= {})[h] = t); say(`codex login ${HOMES.indexOf(h) + 1} capped`); } } continue; }
+    if (tool === 'codex') {
+      for (const h of HOMES) { if ((s.codex?.[h] || 0) > now) continue;
+        try { const d = await (subs['cx:' + h] ||= makeJudge({ rules, cli: 'codex', env: () => ({ CODEX_HOME: h }) }))(it); await reviewCodex(it, d); return d; }
+        catch (e) { if (!e.limit) throw e; const t = await untilOf(e, 'codex'); stSet(x => (x.codex ||= {})[h] = t); say(`codex login ${HOMES.indexOf(h) + 1} capped`); } }
+      try { return await codexJudge(it, { poolOnly: true }); }
+      catch (e) { if (!e.limit) throw e; say('codex pool busy or capped, trying next tool'); }
+      continue;
+    }
     if ((s[tool] || 0) > now) continue;
     try { return await (subs[tool] ||= makeJudge({ rules, cli: tool }))(it); }
     catch (e) { if (!e.limit) throw e; const t = await untilOf(e, tool); stSet(x => x[tool] = t); say(`${tool} capped`); }
@@ -66,7 +87,7 @@ const judge = it => POOL === 'pc' ? pcJudge(it) : cli === 'codex' ? codexJudge(i
 // Main loop: claim, follow the panel, report each burst (2 min, so the panel stays live). Heartbeat every 2.5 min (the panel frees an account after 7 min of silence).
 const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
 let ACC = null, lastBeat = 0, idleSaid = 0;
-const D = (process.env.GH_DISPATCH_TOKEN ? '&d=2' : '') + '&cv=3'; // d=2: can start run.yml and check.yml; cv: code version (raise it on each runner change)
+const D = (process.env.GH_DISPATCH_TOKEN ? '&d=2' : '') + '&cv=4'; // d=2: can start run.yml and check.yml; cv: code version (raise it on each runner change)
 const accQ = () => `/api/acc?v=2&name=${q(ACC)}&worker=${q(WORKER)}&pool=${POOL}&end=${end}${D}`;
 // GitHub's schedule never fires here: the panel asks one worker at a time to start a top-up run (accounts waiting, or runs
 // about to end) or the twice-daily health check. Idle workers get these jobs too, so the chain survives a night of rest.
@@ -76,7 +97,7 @@ const dispatch = (wf, inputs) => fetch(`https://api.github.com/repos/${process.e
 const topUp = async a => { if (!D || !a) return;
   if (a.dispatch) { const s = await dispatch('run.yml'); say(s === 'ok' ? 'started a top-up run' : `top-up run refused (${s})`); }
   if (a.check) { const s = await dispatch('check.yml', { mode: 'live', if_older_than: '1' }); say(s === 'ok' ? 'started the health check' : `health check start refused (${s})`); } };
-const release = async why => { if (ACC) { await api('/api/release', { name: ACC, worker: WORKER }); say(`handed the account back (${why})`); } ACC = null; };
+const release = async why => { await poolRelease(); if (ACC) { await api('/api/release', { name: ACC, worker: WORKER }); say(`handed the account back (${why})`); } ACC = null; };
 const halt = async () => { if (Date.now() - lastBeat < 150000) return false; const a = await api(accQ()); if (!a) return false; lastBeat = Date.now(); await topUp(a); return !a.own || a.cli !== (POOL === 'pc' ? 'pc' : cli) || !a.left; };
 let stopping = false; for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, async () => { if (stopping) return; stopping = true; await release('stopping'); process.exit(0); });
 while (Date.now() < end - 120000) {
