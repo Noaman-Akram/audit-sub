@@ -71,7 +71,7 @@ export function makeJudge({ rules, cli = 'claude', model = 'sonnet', env = () =>
       `Reply with ONE final line exactly: KEY <1-5> | <note for 2, 3 or 5: 2-8 words, lowercase, no punctuation, like a quick human tag e.g. mango vs plain, 400g vs 1kg; else empty>`;
     try {
       const out = cli === 'codex'
-        ? await run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-c', `model_reasoning_effort=${process.env.CODEX_EFFORT || 'low'}`, ...[a, b].filter(Boolean).flatMap(f => ['-i', f]), '-'], prompt, 150000, env())
+        ? await run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', process.env.CODEX_MODEL || 'gpt-6-luna', '-c', `model_reasoning_effort=${process.env.CODEX_EFFORT || 'medium'}`, ...[a, b].filter(Boolean).flatMap(f => ['-i', f]), '-'], prompt, 150000, env())
         : cli === 'agy' || cli === 'agyc' // Antigravity CLI (Google AI Pro sign-in); plan mode = read-only
         ? await run('agy', ['-p', prompt, '--add-dir', dir, '--mode', 'plan', '--print-timeout', '140s', '--model', agyModel], '', 150000, env())
         : cli === 'gemini' // Gemini CLI (Google sign-in, the same account as Antigravity): @path attaches a file
