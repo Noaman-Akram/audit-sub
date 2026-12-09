@@ -92,7 +92,7 @@ export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, 
       log(`portal hiccup ${res.status}, trying again next run`); break; } // never a permanent stop
     hic = 0;
     const j = await res.json(), it = j.item, got = Date.now();
-    out.today = j.progress?.today ?? out.today; out.total = j.progress?.total ?? out.total; // the portal's own Today and Total
+    out.today = j.progress?.today ?? out.today; out.total = j.progress?.total ?? out.total; out.q = j.progress?.stages || out.q; // the portal's own Today and Total
     if (out.today >= target) { out.stop = `target ${target} reached`; break; }
     if (!it) { // this stage is empty: move to the next one that still has pairs
       const next = Object.entries(j.progress?.stages || {}).find(([s, n]) => +s > stage && n > 0);
