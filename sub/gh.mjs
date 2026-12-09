@@ -87,7 +87,7 @@ const judge = it => POOL === 'pc' ? pcJudge(it) : cli === 'codex' ? codexJudge(i
 // Main loop: claim, follow the panel, report each burst (2 min, so the panel stays live). Heartbeat every 2.5 min (the panel frees an account after 7 min of silence).
 const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
 let ACC = null, lastBeat = 0, idleSaid = 0;
-const D = (process.env.GH_DISPATCH_TOKEN ? '&d=2' : '') + '&cv=5'; // d=2: can start run.yml and check.yml; cv: code version (raise it on each runner change)
+const D = (process.env.GH_DISPATCH_TOKEN ? '&d=2' : '') + '&cv=6'; // d=2: can start run.yml and check.yml; cv: code version (raise it on each runner change)
 const accQ = () => `/api/acc?v=2&name=${q(ACC)}&worker=${q(WORKER)}&pool=${POOL}&end=${end}${D}`;
 // GitHub's schedule never fires here: the panel asks one worker at a time to start a top-up run (accounts waiting, or runs
 // about to end) or the twice-daily health check. Idle workers get these jobs too, so the chain survives a night of rest.
