@@ -95,6 +95,11 @@ export async function runFor(ms, { cookie, apiKey, rules, model, target = 5000, 
     const j = await res.json(), it = j.item, got = Date.now();
     out.today = j.progress?.today ?? out.today; out.total = j.progress?.total ?? out.total; out.q = j.progress?.stages || (j.item === null && !j.progress ? {} : out.q); // the portal's own Today and Total
     if (out.today >= target) { out.stop = `target ${target} reached`; break; }
+    if (!it && j.mistakes?.items?.length) { // the admin changed some answers: the portal holds new pairs until they are read (its "Got it")
+      const xs = j.mistakes.items, wait = Math.min(30, Math.max((j.min_seconds || 6) + 1, 2.5 * xs.length)); await sleep(wait * 1000); req += 1;
+      for (const x of xs) log(`admin fix: ${x.yours} -> ${x.final}${x.comment ? ` (${x.comment.slice(0, 120)})` : ''} | ${(x.card?.amazon?.full_title || x.card?.amazon?.title || '').slice(0, 70)} | ${(x.card?.competitor?.full_title || x.card?.competitor?.title || '').slice(0, 70)}`);
+      const r = await fetch(`${BASE}/api/audit/mistakes/seen`, { method: 'POST', headers: H, body: JSON.stringify({ item_ids: xs.map(x => x.item_id), secs: Math.round((Date.now() - got) / 1000) }) });
+      if (!r.ok) { log(`could not confirm admin fixes: ${r.status}`); break; } continue; }
     if (!it) { // this stage is empty: move to the next one that still has pairs
       const next = Object.entries(j.progress?.stages || {}).find(([s, n]) => +s > stage && n > 0);
       if (!next) { log('queue empty for now'); break; }
