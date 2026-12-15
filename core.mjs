@@ -11,7 +11,7 @@ const IGNORE = new Set(('a an and the of with for in on to by x pack pc pcs piec
   'size new fresh premium original classic large small medium bottle can jar box bag tin carton pouch tube refill value offer free ' +
   'promo edition limited special packaging may vary ar en arabic english single 1').split(' '));
 const words = s => ((s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]/g, ' ').match(/[a-z][a-z0-9]*/g) || []).filter(w => !IGNORE.has(w) && w.length > 1);
-const VARIANT = /(^| )(jumbo|mini|max|extra|light|lite|zero|diet|sugar ?free|organic|frozen|kids|baby|men|women|sensitive|spicy|hot|mild|unsalted|salted|roasted|raw|plain|bunch|a3|a4|a5|spf)( |$)/;
+const VARIANT = /(^| )(jumbo|mini|max|extra|light|lite|zero|diet|sugar ?free|organic|frozen|kids|baby|men|women|sensitive|spicy|hot|mild|unsalted|salted|roasted|raw|plain|bunch|a3|a4|a5|spf|uht|fresh|mint|refill|renewed|refurbished|core|less|low)( |$)/;
 // Flavour/scent words: when BOTH sides name one (in short or full titles) and they differ, the AI decides, not the rule.
 const FLAVOR = new Set(('ketchup salt salted vinegar cheese cheddar chili chilli bbq barbecue sour cream onion paprika tomato pizza lemon lime orange apple ' +
   'mango strawberry raspberry blueberry berry berries cherry grape peach pineapple banana coconut vanilla chocolate cocoa caramel coffee mocha hazelnut ' +
@@ -34,6 +34,7 @@ export function rule(it) {
   if (VARIANT.test(a.toLowerCase()) !== VARIANT.test(b.toLowerCase())) why.push('variant word on one side');
   const fa = flavours(it.amazon), fb = flavours(it.competitor);
   if (fa.size && fb.size && ([...fa].some(w => !fb.has(w)) || [...fb].some(w => !fa.has(w)))) why.push(`flavour ${[...fa]} vs ${[...fb]}`);
+  const pa = +it.amazon.price, pb = +it.competitor.price; if (pa > 0 && pb > 0 && Math.max(pa, pb) / Math.min(pa, pb) >= 1.8) why.push('price gap'); // admin: price is king
   return why.length ? { key: null, why: why.join('; ') } : { key: 1, why: 'all checks match' };
 }
 
