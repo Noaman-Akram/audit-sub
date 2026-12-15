@@ -41,6 +41,12 @@ Pairs the admin said were wrongly marked 1: Kikkoman Less Salt vs Soy Sauce, Coc
 - **Photo vs title.** A vague or short title loses to the photo: the photo shows another range, form or product (body spray can vs roll-on, a small Sensitive Areas tube vs the foaming cream bottle, a charger bundle, a different Tresemme range) = 2. Both titles name the same variant and only one photo shows a sibling variant (Baba Khabbaz Sesame Mawaleh 270 g on both titles, one photo shows zaatar): go by the titles. A photo of a completely unrelated product (Mars ice cream title with a Capri Sun photo): **4**, the admin asked to keep marking these unsure.
 - **Produce:** a single branded piece in a wrap vs a loose bunch by weight = 2 (Barakat single banana vs banana 900-1100 g).
 
+## Admin corrections, 2026-12-15 (46 more from the portal's review screen; same lessons, new cases)
+- Still the top error: 1 when one side names a variant the other leaves out. These were 2: Nadec Low Fat Fresh vs long-life Low Fat, Organic on one side only (Rahma olive oil), Kitco lightly salted vs Tabasco, Kinder Happy Hippo hazelnut vs cocoa, Maggi Marinara vs Italian Traditional, Frooze Pop single flavour vs assorted, pumpkin cubes vs chopped, Olaplex No.5 FINE vs No.5, Pampers Rash Protection vs Baby Dry, anti-perspirant spray vs roll-on, root stimulator vs "with castor oil".
+- Hair dye or make-up with a shade on one side only (Garnier Color Naturals 4 Brown, Essence Blush Crush 80 Warm Copper): 2, unless the other side's photo shows that same shade.
+- 5 also for: "Assorted colour" or multicolour on either side (Titiz brush and lunch box, Royalford scissors, Tommee Tippee spoons in other colour mixes), the same evaporated milk in a tin vs a glass, the same model in another colour (Braun 300BT green vs black).
+- 1, not 3: Buy 1 Get 1 vs 2 x the same pack (Meat Up 2 x 1.2 kg); a size on one side only with nothing else different (Chupa Chups marshmallow 280 g). 1, not 2: a vague title whose photo shows the same item (Philips blender with mill and chopper).
+
 ## Fresh fruit & vegetables (team rules, 2026-12-05; override the brand rule above for produce)
 - **Brand does not matter** for produce: Amazon Fresh / Barakat / Lulu / unbranded of the same item = 1 (but a single wrapped piece vs a bunch is 2, see above).
 - **Country of origin decides.** Same cohort = can be 1; different cohort = **2**. Cohorts:
