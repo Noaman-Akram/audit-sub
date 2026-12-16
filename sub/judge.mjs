@@ -82,6 +82,12 @@ export function makeJudge({ rules, cli = 'claude', model = 'sonnet', env = () =>
     prevHash[slot] = p.hash;
     return { file: p.file, dup: false };
   };
+  // From GitHub, photo requests to Codex sometimes stall ("Reconnecting... 1/5"): kill a stall at 75 s and try once more with smaller photos.
+  const cx = (prompt, files, ms) => run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', process.env.CODEX_MODEL || 'gpt-6-luna', '-c', `model_reasoning_effort=${process.env.CODEX_EFFORT || 'medium'}`, ...files.flatMap(f => ['-i', f]), '-'], prompt, ms, env());
+  const codexRun = async (prompt, files) => { try { return await cx(prompt, files, files.length ? 75000 : 150000); } catch (e) {
+    if (!/^cli timeout/.test(e.message) || !files.length) throw e;
+    for (const f of files) { try { fs.writeFileSync(f, await sharp(fs.readFileSync(f)).resize(640, 640, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 75 }).toBuffer()); } catch {} }
+    return cx(prompt, files, 90000); } };
   return async it => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pair-'));
     const ra = await safePhoto(it.amazon.image_url, path.join(dir, 'amazon.jpg'), 'a');
@@ -97,7 +103,7 @@ export function makeJudge({ rules, cli = 'claude', model = 'sonnet', env = () =>
       `Reply with ONE final line exactly: KEY <1-5> | <optional note: most answers need NO note. Leave it empty for 1 and 4, and for any 2, 3 or 5 whose reason is already plain from the two titles or the check table (e.g. the titles already say 200ml and 500ml: no note). Write one only when the reason is not obvious, e.g. it shows only in the photo, a subtle variant, origin, bundle or pack format (e.g. 5 other variant, photo only count, origin, bundle, subtle difference). 2-6 simple words, no punctuation, no hyphens or dashes. Do not default to an X vs Y note: prefer a plain tag or callout like photo shows 6 pack, gift box, different origin, bundle, kids version, unscented; use vs only when both values are needed, e.g. 400g vs 1kg>`;
     try {
       const out = cli === 'codex'
-        ? await run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', process.env.CODEX_MODEL || 'gpt-6-luna', '-c', `model_reasoning_effort=${process.env.CODEX_EFFORT || 'medium'}`, ...[a, b].filter(Boolean).flatMap(f => ['-i', f]), '-'], prompt, 150000, env())
+        ? await codexRun(prompt, [a, b].filter(Boolean))
         : cli === 'agy' || cli === 'agyc' // Antigravity CLI (Google AI Pro sign-in); plan mode = read-only
         ? await run('agy', ['-p', prompt, '--add-dir', dir, '--mode', 'plan', '--print-timeout', '140s', '--model', agyModel], '', 150000, env())
         : cli === 'gemini' // Gemini CLI (Google sign-in, the same account as Antigravity): @path attaches a file
