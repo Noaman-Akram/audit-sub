@@ -47,10 +47,13 @@ async function reviewCodex(it, d) {
 async function codexJudge(it, { poolOnly = false } = {}) {
   subs.codex ||= makeJudge({ rules, cli: 'codex', env: () => lease ? { CODEX_HOME: lease.dir } : {} });
   if (!lease) await leaseNext();
-  if (poolOnly && !lease) throw Object.assign(new Error('no free codex pool login'), { limit: { until: Date.now() + 10 * 60000 }, by: 'codex' });
+  const none = () => Object.assign(new Error('no free codex pool login'), { limit: { until: Date.now() + 10 * 60000, pool: true }, by: 'codex' }); // a pool problem, not the engine's
+  if (poolOnly && !lease) throw none();
   for (let tries = 0; ; tries++) try { const d = await subs.codex(it); if (lease) lease.answers++; await reviewCodex(it, d); return d; } catch (e) {
     if (!e.limit || !lease || tries > 5) throw e; // no pool (or all capped): the limit goes to the panel, which moves the account
-    const old = lease.id; await poolReport({ capped: true, minutes: e.limit.until ? Math.ceil((e.limit.until - Date.now()) / 60000) : 60 }); await leaseNext(old); if (!lease) throw e;
+    const old = lease.id; // a dead login is turned off in the pool; a capped one rests until its reset
+    await poolReport(e.limit.auth ? { dead: true, error: String(e.message || e).slice(0, 200) } : { capped: true, minutes: e.limit.until ? Math.ceil((e.limit.until - Date.now()) / 60000) : 60 });
+    await leaseNext(old); if (!lease) throw poolOnly ? none() : e;
   }
 }
 
@@ -82,12 +85,12 @@ async function pcJudge(it) {
   }
   throw Object.assign(new Error('every tool on this PC is capped'), { limit: { until: 0 }, by: 'pc' });
 }
-const judge = it => POOL === 'pc' ? pcJudge(it) : cli === 'codex' ? codexJudge(it) : (subs[cli] ||= makeJudge({ rules, cli }))(it);
+const judge = it => POOL === 'pc' ? pcJudge(it) : cli === 'codex' ? codexJudge(it, { poolOnly: true }) : (subs[cli] ||= makeJudge({ rules, cli }))(it);
 
 // Main loop: claim, follow the panel, report each burst (2 min, so the panel stays live). Heartbeat every 2.5 min (the panel frees an account after 7 min of silence).
 const end = Date.now() + (+process.env.RUN_MINUTES || 340) * 60000;
 let ACC = null, lastBeat = 0, idleSaid = 0;
-const D = (process.env.GH_DISPATCH_TOKEN ? '&d=2' : '') + '&cv=6'; // d=2: can start run.yml and check.yml; cv: code version (raise it on each runner change)
+const D = (process.env.GH_DISPATCH_TOKEN ? '&d=2' : '') + '&cv=7'; // d=2: can start run.yml and check.yml; cv: code version (raise it on each runner change)
 const accQ = () => `/api/acc?v=2&name=${q(ACC)}&worker=${q(WORKER)}&pool=${POOL}&end=${end}${D}`;
 // GitHub's schedule never fires here: the panel asks one worker at a time to start a top-up run (accounts waiting, or runs
 // about to end) or the twice-daily health check. Idle workers get these jobs too, so the chain survives a night of rest.
@@ -120,6 +123,7 @@ while (Date.now() < end - 120000) {
   await poolReport().catch(() => {});
   say(`burst: ${lines.length} lines${r.limit ? ', limit hit' : r.err ? ', errors' : r.halted ? ', moved' : ''}`);
   await api('/api/report', { name: ACC, today: r.today, total: r.total, q: r.q, stop: r.stop, usd: r.usd, lines, err: r.err || null });
+  if (r.limit?.pool && POOL !== 'pc') { await release('no free Codex login'); await sleep(60000); continue; } // the panel gives Codex only as many seats as free logins
   if (r.limit && POOL !== 'pc') { // tell the panel at once: it marks the engine capped and moves every account off it
     if (cli.startsWith('agy')) { const u = await agyUsage(); if (u) await api('/api/engine', { usage: u }); }
     await api('/api/engine', { id: cli, capped_until: r.limit.until || -1, error: `${r.limit.auth ? 'signed out: ' : ''}${r.limit.error || 'limit'}` });
