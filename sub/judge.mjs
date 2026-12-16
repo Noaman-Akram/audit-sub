@@ -11,11 +11,12 @@ import { execSync } from 'child_process';
 const WINJS = { codex: '@openai/codex/bin/codex.js', claude: '@anthropic-ai/claude-code/cli.js' };
 let npmRoot; const winCmd = (cmd, args) => { if (process.platform !== 'win32' || !WINJS[cmd]) return [cmd, args];
   npmRoot ||= execSync('npm root -g').toString().trim(); return [process.execPath, [path.join(npmRoot, WINJS[cmd]), ...args]]; };
-const run = (cmd, args, input, ms = 150000, env = {}) => new Promise((res, rej) => {
+const run = (cmd, args, input, ms = 150000, env = {}, bail = null) => new Promise((res, rej) => {
   [cmd, args] = winCmd(cmd, args);
   const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } }); let out = '', err = '';
   const t = setTimeout(() => { p.kill('SIGKILL'); rej(new Error(`cli timeout${err ? ': ' + err.trim().split('\n').pop().slice(-160) : ''}`)); }, ms);
-  p.stdout.on('data', d => out += d); p.stderr.on('data', d => err += d);
+  const watch = () => { if (bail && bail.test(err + out.slice(-400))) { clearTimeout(t); p.kill('SIGKILL'); rej(new Error('cli stall')); } };
+  p.stdout.on('data', d => { out += d; watch(); }); p.stderr.on('data', d => { err += d; watch(); });
   p.on('close', c => { clearTimeout(t); c === 0 ? res(out) : rej(new Error(`${cmd} exit ${c}: ${(err || out).slice(-300)}`)); });
   p.stdin.end(input);
 });
@@ -82,12 +83,12 @@ export function makeJudge({ rules, cli = 'claude', model = 'sonnet', env = () =>
     prevHash[slot] = p.hash;
     return { file: p.file, dup: false };
   };
-  // From GitHub, photo requests to Codex sometimes stall ("Reconnecting... 1/5"): kill a stall at 75 s and try once more with smaller photos.
-  const cx = (prompt, files, ms) => run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', process.env.CODEX_MODEL || 'gpt-6-luna', '-c', `model_reasoning_effort=${process.env.CODEX_EFFORT || 'medium'}`, ...files.flatMap(f => ['-i', f]), '-'], prompt, ms, env());
-  const codexRun = async (prompt, files) => { try { return await cx(prompt, files, files.length ? 75000 : 150000); } catch (e) {
-    if (!/^cli timeout/.test(e.message) || !files.length) throw e;
-    for (const f of files) { try { fs.writeFileSync(f, await sharp(fs.readFileSync(f)).resize(640, 640, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 75 }).toBuffer()); } catch {} }
-    return cx(prompt, files, 90000); } };
+  // Codex photo requests sometimes stall on OpenAI's side: the CLI prints "Reconnecting..." within ~10 s and never recovers
+  // (tested 2026-12-16, 404 s). Kill a stall at once and start fresh, up to 3 tries; photos shrink to 640 px after the first.
+  const cx = (prompt, files, ms) => run('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', process.env.CODEX_MODEL || 'gpt-6-luna', '-c', `model_reasoning_effort=${process.env.CODEX_EFFORT || 'medium'}`, ...files.flatMap(f => ['-i', f]), '-'], prompt, ms, env(), /Reconnecting\.\.\./);
+  const codexRun = async (prompt, files) => { for (let i = 0; ; i++) try { return await cx(prompt, files, 90000); } catch (e) {
+    if (!/^cli (stall|timeout)/.test(e.message) || i >= 2) throw e;
+    if (i === 0) for (const f of files) { try { fs.writeFileSync(f, await sharp(fs.readFileSync(f)).resize(640, 640, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 75 }).toBuffer()); } catch {} } } };
   return async it => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pair-'));
     const ra = await safePhoto(it.amazon.image_url, path.join(dir, 'amazon.jpg'), 'a');
