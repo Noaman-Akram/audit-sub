@@ -31,7 +31,7 @@ jobs:
           GEMINI_OAUTH: ${{ secrets.GEMINI_OAUTH }}
         run: |
           npm i --no-audit --no-fund
-          npm i -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex @google/gemini-cli
+          npm i -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex@0.177.4 @google/gemini-cli   # codex pinned: 0.178.0 (2026-12-15) hangs on photo requests from GitHub
           mkdir -p ~/.codex ~/.gemini
           printf '%s' "$CODEX_AUTH_JSON" > ~/.codex/auth.json
           printf '%s' "$GEMINI_OAUTH" > ~/.gemini/oauth_creds.json
