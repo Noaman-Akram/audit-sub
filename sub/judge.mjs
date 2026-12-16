@@ -14,18 +14,21 @@ let npmRoot; const winCmd = (cmd, args) => { if (process.platform !== 'win32' ||
 const run = (cmd, args, input, ms = 150000, env = {}) => new Promise((res, rej) => {
   [cmd, args] = winCmd(cmd, args);
   const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } }); let out = '', err = '';
-  const t = setTimeout(() => { p.kill('SIGKILL'); rej(new Error('cli timeout')); }, ms);
+  const t = setTimeout(() => { p.kill('SIGKILL'); rej(new Error(`cli timeout${err ? ': ' + err.trim().split('\n').pop().slice(-160) : ''}`)); }, ms);
   p.stdout.on('data', d => out += d); p.stderr.on('data', d => err += d);
   p.on('close', c => { clearTimeout(t); c === 0 ? res(out) : rej(new Error(`${cmd} exit ${c}: ${(err || out).slice(-300)}`)); });
   p.stdin.end(input);
 });
+// Big or odd-format photos (huge JPEGs, AVIF, PNG) made Codex hang past the timeout: every CLI gets a small JPEG (max 1024 px).
+let sharp; const small = async buf => { try { sharp ??= (await import('sharp')).default;
+  return await sharp(buf, { failOn: 'none' }).rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' }).jpeg({ quality: 85 }).toBuffer(); } catch { return buf; } };
 async function photo(url, file, bust = false) {
   url = (url || '').split('#')[0]; if (url.startsWith('/')) url = BASE + url; if (!/^https?:/.test(url)) return null;
   let fetchUrl = url.replace(/^http:/, 'https:');
   if (bust) fetchUrl += (fetchUrl.includes('?') ? '&' : '?') + '_cb=' + Date.now();
   const r = await fetch(fetchUrl, bust ? { cache: 'no-store' } : undefined); if (!r.ok) return null;
   const buf = Buffer.from(await r.arrayBuffer());
-  fs.writeFileSync(file, buf);
+  fs.writeFileSync(file, await small(buf));
   return { file, hash: crypto.createHash('sha256').update(buf).digest('hex') };
 }
 // Usage limits: each CLI says it differently. limitOf() turns an error into { until } (epoch ms, 0 = unknown) or null.
